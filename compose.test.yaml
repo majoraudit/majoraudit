@@ -1,0 +1,9 @@
+name: majoraudit-tests
+
+services:
+  unit-tests:
+    build:
+      context: ./backend
+      target: production
+    entrypoint: ["python", "manage.py"]
+    command: ["test", "--settings=backend.test_settings", "--noinput"]

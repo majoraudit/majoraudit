@@ -7,6 +7,7 @@ from mql_audit import InputValidationError, SolveTimeoutError, UnsupportedSchema
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 
 from worksheets.models import UserWorksheet, WorksheetMajor
 from .audit import AuditDataConflict, run_audit
@@ -23,6 +24,10 @@ def error(code, message, http_status, details=None):
 
 class MajorListView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    @extend_schema(
+        operation_id="majors_list",
+        responses={200: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
         year = request.query_params.get("catalog_year", settings.MAJORS_DEFAULT_CATALOG_YEAR)
         try:
@@ -34,6 +39,7 @@ class MajorListView(APIView):
 
 class MajorDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    @extend_schema(responses={200: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT})
     def get(self, request, major_id):
         year = request.query_params.get("catalog_year", settings.MAJORS_DEFAULT_CATALOG_YEAR)
         try:
@@ -47,6 +53,7 @@ class MajorDetailView(APIView):
 
 class ProgramDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    @extend_schema(responses={200: OpenApiTypes.OBJECT, 404: OpenApiTypes.OBJECT})
     def get(self, request, major_id, program_id):
         year = request.query_params.get("catalog_year", settings.MAJORS_DEFAULT_CATALOG_YEAR)
         try:
@@ -59,8 +66,13 @@ class ProgramDetailView(APIView):
         })
 
 
-class WorksheetMajorAuditView(APIView):
+class WorksheetMajorAuditView(generics.GenericAPIView):
+    queryset = WorksheetMajor.objects.none()
     permission_classes = [permissions.IsAuthenticated]
+    @extend_schema(
+        request=None,
+        responses={code: OpenApiTypes.OBJECT for code in (200, 409, 422, 503)},
+    )
     def post(self, request, worksheet_pk, pk):
         selected = get_object_or_404(WorksheetMajor.objects.select_related("worksheet__user").prefetch_related("attempt_approvals"), pk=pk, worksheet_id=worksheet_pk, worksheet__user=request.user)
         try:
