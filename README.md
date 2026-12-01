@@ -71,6 +71,18 @@ docker compose exec backend python manage.py bootstrap_admin YOUR_NETID
 
 To remove the persisted development database too, run `docker compose down -v`.
 
+## Run all unit tests
+
+From the repository root, with Docker running:
+
+```sh
+docker compose -f compose.test.yaml run --build --rm unit-tests
+```
+
+Django discovers the backend tests and runs them against an in-memory SQLite
+database. The command builds the image, exits with the test result, and removes
+the test container. The live CAS and API integration tests run separately in CI.
+
 ## Production-like integration test
 
 The production stack contains no source mounts. It builds the frontend into an
