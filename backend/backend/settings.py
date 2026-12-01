@@ -150,7 +150,8 @@ STATIC_ROOT = Path(os.getenv('STATIC_ROOT', '/static'))
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Session Settings
-SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
+# Keep session revocation visible across Gunicorn workers.
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
 SESSION_COOKIE_SECURE = os.getenv('COOKIE_SECURE', 'True').lower() == 'true'
 SESSION_COOKIE_SAMESITE = os.getenv('COOKIE_SAMESITE')
 SESSION_COOKIE_HTTPONLY = True
