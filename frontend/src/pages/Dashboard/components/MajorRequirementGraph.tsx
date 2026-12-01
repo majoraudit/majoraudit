@@ -100,23 +100,28 @@ function RequirementColumn({ req, auditReq }: RequirementColumnProps) {
 
       <div className="flex flex-col flex-1 min-h-0 overflow-y-auto gap-2">
         {slots.map((label, i) => {
-          const fulfilledBy = selectedCourses[i]?.course_id;
+          const isChildSlot = req.selector?.kind === "CHILD_REQUIREMENTS";
+          const child = auditReq?.satisfiedChildren?.[i];
+          const fulfilledBy = isChildSlot
+            ? child?.selected.map(({ course_id }) => course_id).join(", ")
+            : selectedCourses[i]?.course_id;
+          const fulfilled = Boolean(fulfilledBy) || (isChildSlot && i < (auditReq?.q ?? 0));
           return (
             <div
               key={i}
               className={`h-20 p-2 m-1 rounded-md flex flex-col items-center justify-center flex-none border-2 text-xs text-center
                 ${
-                  fulfilledBy
+                  fulfilled
                     ? "bg-green-100 border-green-300 text-green-800"
                     : auditReq !== undefined
                       ? "bg-red-50 border-dashed border-red-200 text-red-400"
                       : "bg-gray-200 border-dashed border-gray-300 text-gray-400"
                 }`}
             >
-              {fulfilledBy ? (
+              {fulfilled ? (
                 <>
-                  <span className="font-bold">{fulfilledBy}</span>
-                  <span className="font-mono opacity-60 mt-0.5">{label}</span>
+                  <span className="font-bold">{fulfilledBy || "Fulfilled"}</span>
+                  <span className="font-mono opacity-60 mt-0.5">{child?.description ?? label}</span>
                 </>
               ) : (
                 <span className="font-mono">{label}</span>

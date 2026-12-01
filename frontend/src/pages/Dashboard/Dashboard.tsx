@@ -3,10 +3,11 @@ import type { AuditResult } from "@/api/majors";
 
 import MajorRequirementList from "./components/MajorRequirementList";
 import MajorRequirementGraph from "./components/MajorRequirementGraph";
+import RequirementsZone from "./components/RequirementsZone";
 
 import trashcan from "./assets/trashcan.svg";
 
-import { useMemo, useEffect, useState, useCallback } from "react";
+import { useMemo, useEffect, useState, useCallback, useRef } from "react";
 
 import { useWorksheetManager } from "@/hooks/useWorksheetManager";
 import { useWorksheetActions } from "@/hooks/useWorksheetActions";
@@ -57,8 +58,10 @@ function Dashboard() {
   );
   const [activeMqlData, setActiveMqlData] = useState<MQLQueryFile | null>(null);
   const [isLoadingMajor, setIsLoadingMajor] = useState(false);
-  const [auditResult, setAuditResult] = useState<AuditResult | null>(null);
+  const [lastAuditResult, setAuditResult] = useState<AuditResult | null>(null);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
+  const latestAudit = useRef(0);
+  const auditResult = isLoadingAudit ? null : lastAuditResult;
 
   const worksheetMajors: WorksheetMajor[] = activeWorksheet?.majors ?? [];
 
@@ -85,15 +88,16 @@ function Dashboard() {
   const runAudit = useCallback(
     async (_mql: MQLQueryFile) => {
       if (!activeProgram || !activeWorksheetId) return;
+      const auditId = ++latestAudit.current;
       setIsLoadingAudit(true);
-      setAuditResult(null);
       try {
         const result = await apiRunAudit(Number(activeWorksheetId), activeProgram.id);
-        setAuditResult(result);
+        if (auditId === latestAudit.current) setAuditResult(result);
       } catch (e) {
+        if (auditId === latestAudit.current) setAuditResult(null);
         console.error("Audit failed:", e);
       } finally {
-        setIsLoadingAudit(false);
+        if (auditId === latestAudit.current) setIsLoadingAudit(false);
       }
     },
     [activeWorksheetId, activeProgram?.id],
@@ -395,10 +399,24 @@ function Dashboard() {
                 Loading...
               </div>
             ) : activeMqlData ? (
-              <MajorRequirementGraph
-                mqlData={activeMqlData}
-                auditResult={auditResult}
-              />
+              <>
+                <div className="relative hidden min-h-0 flex-1 lg:pointer-fine:flex">
+                  <div className={`flex min-h-0 flex-1 ${isLoadingAudit ? "invisible" : ""}`}>
+                    <RequirementsZone mqlData={activeMqlData} auditResult={lastAuditResult} />
+                  </div>
+                  {isLoadingAudit && (
+                    <div role="status" className="absolute inset-0 flex items-center justify-center text-sm text-gray-400">
+                      Running audit…
+                    </div>
+                  )}
+                </div>
+                <div className="flex min-h-0 flex-1 lg:pointer-fine:hidden">
+                  <MajorRequirementGraph
+                    mqlData={activeMqlData}
+                    auditResult={auditResult}
+                  />
+                </div>
+              </>
             ) : (
               <div className="text-gray-400 text-sm flex items-center justify-center flex-1">
                 No requirements available.
