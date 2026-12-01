@@ -37,10 +37,8 @@ class ProtectedRouteTests(TestCase):
             ('profile', {}), ('schema', {}),
             ('course-list', {}), ('course-detail', {'external_id': self.course.external_id}),
             ('course-coursetable-proxy', {}),
-            ('major-list', {}), ('major-id', {'major_id': 'computer_science'}),
-            ('major-id-mql', {'major_id': 'computer_science'}),
-            ('check-major-status', {}), ('solve', {}), ('solve_detailed', {}),
-            ('solver', {}), ('batch_solver', {}),
+            ('major-list', {}), ('major-detail', {'major_id': 'computer_science'}),
+            ('program-detail', {'major_id': 'computer_science', 'program_id': 'ba'}),
             ('worksheet-list', {}), ('worksheet-detail', {'pk': self.worksheet.pk}),
             ('semester-list', worksheet),
             ('semester-detail', {**worksheet, 'pk': self.semester.pk}),
@@ -48,6 +46,7 @@ class ProtectedRouteTests(TestCase):
             ('semester-class-detail', {**semester, 'pk': self.course_entry.pk}),
             ('ws-major-list', worksheet),
             ('ws-major-detail', {**worksheet, 'pk': self.major.pk}),
+            ('ws-major-audit', {**worksheet, 'pk': self.major.pk}),
         ]
 
     def test_anonymous_requests_are_denied_for_every_protected_method(self):

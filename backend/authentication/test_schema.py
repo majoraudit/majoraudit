@@ -28,7 +28,7 @@ class OpenAPISchemaTests(SimpleTestCase):
 
         for pattern, path in routes(get_resolver().url_patterns):
             # drf-spectacular normalizes Django's generic primary key to id.
-            for converter, name in (('int', 'pk'), ('int', 'worksheet_pk'), ('int', 'semester_pk'), ('int', 'external_id'), ('str', 'major_id')):
+            for converter, name in (('int', 'pk'), ('int', 'worksheet_pk'), ('int', 'semester_pk'), ('int', 'external_id'), ('str', 'major_id'), ('str', 'program_id')):
                 path = path.replace(f'<{converter}:{name}>', '{' + ('id' if name == 'pk' else name) + '}')
             with self.subTest(path=path):
                 self.assertIn(path, schema['paths'])

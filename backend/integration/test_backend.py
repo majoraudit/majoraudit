@@ -227,28 +227,8 @@ class BackendIntegrationTests(unittest.TestCase):
         check('GET', '/api/courses/coursetable/', 400, validate_request=False)
         check('GET', '/api/majors/')
         check('GET', '/api/majors/computer_science/')
-        check('GET', '/api/majors/computer_science/mql/?specialization=computer_science_ba')
+        check('GET', '/api/majors/computer_science/programs/ba/')
         check('GET', '/api/majors/missing/', 404)
-        check('POST', '/api/majors/check/', 400, json={}, validate_request=False)
-        candidate = {'codes': ['CPSC 3650'], 'season_codes': ['202603']}
-        matching = {
-            'results': [{
-                'requirement': {
-                    'description': 'Algorithms', 'priority': 1,
-                    'query': {
-                        'quantity': {'Single': 1},
-                        'selector': [{'Class': {'department_id': 'CPSC', 'course_number': 3650}}],
-                    },
-                },
-                'selectedCourses': [[candidate]],
-            }],
-            'allSelectedCourses': [candidate],
-        }
-        for endpoint in ('solve/', 'solve/detailed/', 'solver/'):
-            check('POST', '/api/majors/' + endpoint, json={'matching_eval': matching})
-            check('POST', '/api/majors/' + endpoint, 400, json={}, validate_request=False)
-        check('GET', '/api/majors/solver/')
-        check('POST', '/api/majors/solver/batch/', json={'batch': [{'id': 'sample', 'matching_eval': matching}]})
 
         worksheet = check('POST', '/api/worksheets/', 201, json={'name': 'Contract'}).json()
         ws = f'/api/worksheets/{worksheet["id"]}/'
@@ -268,10 +248,11 @@ class BackendIntegrationTests(unittest.TestCase):
         check('GET', course)
         check('PUT', course, json={'course': None, 'course_instance': 456, 'creditdf': True})
         check('PATCH', course, json={'creditdf': False})
-        major = check('POST', ws + 'majors/', 201, json={'major_id': 'computer_science', 'specialization': 'computer_science_ba'}).json()
+        major = check('POST', ws + 'majors/', 201, json={'major_id': 'computer_science', 'program_id': 'ba'}).json()
         major_path = ws + f'majors/{major["id"]}/'
         check('GET', ws + 'majors/')
         check('GET', major_path)
+        check('POST', major_path + 'audit/')
         check('DELETE', major_path, 204)
         check('DELETE', course, 204)
         check('DELETE', sem, 204)
