@@ -51,6 +51,7 @@ class CourseIndexSerializer(serializers.ModelSerializer):
             'instance_ids',
         ]
 
+    @extend_schema_field(CourseCodeSerializer(many=True))
     def get_course_codes(self, obj):
         codes = set()
         for instance in obj.courseinstance_set.all():
@@ -59,7 +60,7 @@ class CourseIndexSerializer(serializers.ModelSerializer):
 
         return CourseCodeSerializer(codes, many=True).data
 
-    def get_instance_ids(self, obj):
+    def get_instance_ids(self, obj) -> list[int]:
         return [instance.external_id for instance in obj.courseinstance_set.all()]
 
 
@@ -117,6 +118,7 @@ class CourseDetailSerializer(serializers.ModelSerializer):
             'course_instances'
         ]
 
+    @extend_schema_field(CourseCodeSerializer(many=True))
     def get_course_codes(self, obj):
         codes = set()
         for instance in obj.courseinstance_set.all():
