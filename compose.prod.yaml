@@ -5,6 +5,9 @@ services:
     build:
       context: ./backend
       target: production
+      args:
+        MAJORS_COMMIT: ${MAJORS_COMMIT:-main}
+        MQL_AUDIT_COMMIT: ${MQL_AUDIT_COMMIT:-3fe5b4fcb9b722cdc8e1e03f953262492836e429}
     env_file:
       - ${ENV_FILE:-.env}
     environment:

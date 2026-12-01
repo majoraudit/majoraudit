@@ -10,9 +10,11 @@ from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+import json
+from django.conf import settings
 from django.shortcuts import get_object_or_404
-from rest_framework import generics, permissions
-from rest_framework.decorators import api_view
+from mql_audit import InputValidationError, SolveTimeoutError, UnsupportedSchemaError
+from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError, NotFound, ParseError
@@ -22,10 +24,6 @@ from backend.schema import (
     BATCH_REQUEST, BATCH_RESULT,
 )
 
-import pylibmql
-
-from .engine import Solver, API_LATEST
-from .serializers import WorksheetMajorSerializer
 from worksheets.models import UserWorksheet, WorksheetMajor
 from worksheets.permissions import IsOwnerPermission
 
@@ -384,10 +382,12 @@ class BatchSolverView(APIView):
             logger.error(f"Error in BatchSolverView.post: {str(e)}", exc_info=True)
             return create_error_response(f"Internal server error: {str(e)}", status_code=500)
 
+def error(code, message, http_status, details=None):
+    body = {"code": code, "message": message}
+    if details is not None:
+        body["details"] = details
+    return Response(body, status=http_status)
 
-# ---------------------------------------------------------------------------
-# Major Template Views
-# ---------------------------------------------------------------------------
 
 class MajorListView(APIView):
     """
@@ -407,51 +407,13 @@ class MajorListView(APIView):
     
     @extend_schema(operation_id="majors_list", responses={200: MAJOR_LIST})
     def get(self, request):
-        templates_dir = './major_templates/'
+        year = request.query_params.get("catalog_year", settings.MAJORS_DEFAULT_CATALOG_YEAR)
         try:
-            result = []
-            for name in os.listdir(templates_dir):
-                dir_path = os.path.join(templates_dir, name)
-                if not os.path.isdir(dir_path):
-                    continue
-                
-                json_path = os.path.join(dir_path, f"{name}.json")
-                try:
-                    with open(json_path) as f:
-                        data = json.load(f)
-                        result.append({
-                            "id": name,
-                            "name": data.get("name", name),
-                        })
-                except (FileNotFoundError, json.JSONDecodeError):
-                    result.append({"id": name, "name": name})
-            
-            return Response(result)
-        except FileNotFoundError:
-            return Response([], status=404)
+            majors = catalog.list_majors(year)
+        except (CatalogError, OSError, ValueError) as exc:
+            return error("catalog_not_found", str(exc), status.HTTP_404_NOT_FOUND)
+        return Response({"api_version": "2", "catalog_year": year, "majors_revision": catalog.revision, "majors": majors})
 
-
-class MajorOpView(APIView, ABC):
-    """
-    Base class for major template operations with path validation.
-    """
-    BASE_DIR = Path("./major_templates").resolve()
-    SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
-    
-    def validate_name(self, value, field_name):
-        """Validate that a name contains only safe characters."""
-        if not value:
-            raise ValidationError({field_name: "This field is required."})
-        if not self.SAFE_NAME.fullmatch(value):
-            raise ValidationError({field_name: "Invalid format."})
-        return value
-    
-    def build_safe_path(self, *parts: str) -> Path:
-        """Build a safe path within BASE_DIR."""
-        path = (self.BASE_DIR.joinpath(*parts)).resolve()
-        if self.BASE_DIR != path and self.BASE_DIR not in path.parents:
-            raise ValidationError("Invalid path.")
-        return path
 
 
 class MajorIDView(MajorOpView):
@@ -471,17 +433,7 @@ class MajorIDView(MajorOpView):
     
     @extend_schema(responses={200: MAJOR})
     def get(self, request, major_id):
-        if not self.SAFE_NAME.fullmatch(major_id):
-            raise ValidationError({"major_id": "Invalid format."})
-        
-        path = (self.BASE_DIR / major_id / f"{major_id}.json").resolve()
-        
-        if self.BASE_DIR not in path.parents:
-            raise ValidationError("Invalid path.")
-        
-        if not path.is_file():
-            raise NotFound("Major template not found.")
-        
+        year = request.query_params.get("catalog_year", settings.MAJORS_DEFAULT_CATALOG_YEAR)
         try:
             with path.open("r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -531,80 +483,13 @@ class MajorIDMQLView(MajorOpView):
             raise ParseError(f"Unable to read template file: {e}")
         
         try:
-            result = pylibmql.parse(data).json()
-        except Exception as e:
-            logger.error(f"Malformed MQL: {path}: {e}")
-            raise ParseError(f"Malformed MQL: {e}")
-        
-        # parse the string into a dict before returning
-        return Response(json.loads(result))
-
-
-def evaluate_major_template(major_id: str, degree_type: str, course_list: list) -> dict:
-    """
-    Evaluate a major template against a course list using the CP-SAT solver.
-    
-    Args:
-        major_id: The major template identifier
-        degree_type: The specialization/degree type
-        course_list: List of courses taken by the student
-    
-    Returns:
-        dict: Solver result with requirement satisfaction status
-    """
-    # Build path to MQL template
-    base_dir = Path("./major_templates").resolve()
-    safe_name_pattern = re.compile(r"^[A-Za-z0-9_-]+$")
-    
-    if not safe_name_pattern.fullmatch(major_id):
-        raise ValidationError({"major_id": "Invalid format."})
-    if not safe_name_pattern.fullmatch(degree_type):
-        raise ValidationError({"degree_type": "Invalid format."})
-    
-    mql_path = base_dir / major_id / f"{degree_type}.mql"
-    
-    if not mql_path.is_file():
-        raise NotFound(f"MQL template not found: {major_id}/{degree_type}")
-    
-    # Load and parse MQL
-    try:
-        with mql_path.open("r", encoding="utf-8") as f:
-            mql_text = f.read()
-        
-        mql_query_file = json.loads(pylibmql.parse(mql_text).json())
-    except Exception as e:
-        raise ParseError(f"Failed to parse MQL template: {e}")
-    
-    # TODO: This needs to be integrated with your frontend MQL matcher
-    # For now, we'll create a stub matching_eval structure
-    # In production, you would:
-    # 1. Pass course_list through your TypeScript QueryMatcher
-    # 2. Get the matching_eval result
-    # 3. Pass that to the solver
-    
-    # Stub implementation - replace with actual matcher integration
-    matching_eval = {
-        "results": [],
-        "allSelectedCourses": course_list
-    }
-    
-    # For each requirement in the MQL, run matching
-    # This is a simplified version - you need to integrate your QueryMatcher
-    for requirement in mql_query_file.get("requirements", []):
-        matching_eval["results"].append({
-            "requirement": requirement,
-            "selectedCourses": []  # Would come from QueryMatcher
+            asset = catalog.program(year, major_id, program_id)
+        except (CatalogError, OSError, ValueError) as exc:
+            return error("program_not_found", str(exc), status.HTTP_404_NOT_FOUND)
+        return Response({
+            "api_version": "2", "catalog_year": year, "majors_revision": catalog.revision,
+            "program": {"major_id": major_id, "program_id": program_id, "semantic_program_id": asset.semantic_program_id, "schema_version": asset.ir["schema_version"], "requirements": asset.ir["requirements"], "choices": asset.ir.get("choices", []), "facts": asset.ir.get("facts", [])},
         })
-    
-    # Run solver
-    solver = Solver(API_LATEST)
-    try:
-        result = solver.solve(matching_eval, include_query=True)
-        return result.to_dict()
-    except Exception as e:
-        logger.error(f"Solver error for {major_id}/{degree_type}: {str(e)}")
-        raise ParseError(f"Solver failed: {e}")
-
 
 @extend_schema(
     request={'application/json': {
@@ -730,48 +615,44 @@ async def solve_requirements_async(request):
         logger.error(f"Error in solve_requirements_async: {str(e)}", exc_info=True)
         return create_error_response(f"Internal server error: {str(e)}", status_code=500)
 
+class WorksheetMajorAuditView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    def post(self, request, worksheet_pk, pk):
+        selected = get_object_or_404(WorksheetMajor.objects.select_related("worksheet__user").prefetch_related("attempt_approvals"), pk=pk, worksheet_id=worksheet_pk, worksheet__user=request.user)
+        try:
+            asset = catalog.program(selected.catalog_year, selected.major_id, selected.program_id)
+            result, attempts = run_audit(selected, asset)
+        except AuditDataConflict as exc:
+            return error("audit_data_conflict", str(exc), status.HTTP_409_CONFLICT)
+        except SolveTimeoutError as exc:
+            return error("solver_timeout", str(exc), status.HTTP_503_SERVICE_UNAVAILABLE)
+        except UnsupportedSchemaError as exc:
+            return error("unsupported_schema", str(exc), status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except InputValidationError as exc:
+            return error("invalid_audit_input", str(exc), status.HTTP_400_BAD_REQUEST)
+        except (CatalogError, OSError, ValueError) as exc:
+            return error("program_invalid", str(exc), status.HTTP_422_UNPROCESSABLE_ENTITY)
+        return Response({
+            "api_version": "2", "scope": "completed", "catalog_year": selected.catalog_year, "majors_revision": catalog.revision,
+            "program": {"major_id": selected.major_id, "program_id": selected.program_id, "semantic_program_id": asset.semantic_program_id, "schema_version": asset.ir["schema_version"], "requirements": asset.ir["requirements"]},
+            "attempts": attempts,
+            "audit": result,
+        })
 
-# ---------------------------------------------------------------------------
-# WorksheetMajor CRUD — which (major, specialization) pairs are selected
-# for a given worksheet. Mounted under /api/worksheets/<worksheet_pk>/majors/.
-# ---------------------------------------------------------------------------
 
 class WorksheetMajorListCreateView(generics.ListCreateAPIView):
-    """
-    GET  /api/worksheets/<worksheet_pk>/majors/  → list this worksheet's majors
-    POST /api/worksheets/<worksheet_pk>/majors/  → add a (major_id, specialization)
-    """
     serializer_class = WorksheetMajorSerializer
-    permission_classes = [permissions.IsAuthenticated, IsOwnerPermission]
-
-    def get_serializer_context(self):
-        ctx = super().get_serializer_context()
-        ctx['worksheet_pk'] = self.kwargs.get('worksheet_pk')
-        return ctx
-
+    permission_classes = [permissions.IsAuthenticated]
     def get_queryset(self):
-        return WorksheetMajor.objects.filter(
-            worksheet_id=self.kwargs['worksheet_pk'],
-            worksheet__user=self.request.user,
-        )
-
+        return WorksheetMajor.objects.filter(worksheet_id=self.kwargs["worksheet_pk"], worksheet__user=self.request.user).prefetch_related("attempt_approvals")
     def perform_create(self, serializer):
-        worksheet = get_object_or_404(
-            UserWorksheet,
-            pk=self.kwargs['worksheet_pk'],
-            user=self.request.user,
-        )
+        worksheet = get_object_or_404(UserWorksheet, pk=self.kwargs["worksheet_pk"], user=self.request.user)
         serializer.save(worksheet=worksheet)
 
 
-class WorksheetMajorDetailView(generics.RetrieveDestroyAPIView):
-    """
-    GET    /api/worksheets/<worksheet_pk>/majors/<pk>/
-    DELETE /api/worksheets/<worksheet_pk>/majors/<pk>/
-    """
+class WorksheetMajorDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = WorksheetMajorSerializer
-    permission_classes = [permissions.IsAuthenticated, IsOwnerPermission]
-
+    permission_classes = [permissions.IsAuthenticated]
     def get_queryset(self):
         return WorksheetMajor.objects.filter(
             worksheet_id=self.kwargs['worksheet_pk'],

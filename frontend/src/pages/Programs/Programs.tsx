@@ -19,6 +19,8 @@ import {
   apiRunAudit,
 } from "@/api/majors";
 import type { AuditResult } from "@/api/majors";
+import type { WorksheetMajor } from "@/api/worksheetMajors";
+import { apiUpdateWorksheetMajor } from "@/api/worksheetMajors";
 
 import type {
   MQLQueryFile,
@@ -36,6 +38,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { Plus, Check } from "lucide-react";
+import {
+  ActivationExpression,
+  RequirementExpression,
+} from "@/components/requirements/RequirementExpression";
+import { groupRequirements } from "@/utils/groupRequirements";
 
 // ---------- Formatters ----------
 
@@ -50,7 +57,7 @@ function formatQuantity(q: Quantity): string {
 
 function formatSelector(sel: Selector): string {
   if ("Class" in sel) return formatClass(sel.Class);
-  if ("Placement" in sel) return `Placement: ${sel.Placement}`;
+  if ("Placement" in sel) return sel.Placement;
   if ("Tag" in sel) return `Tag: ${sel.Tag}`;
   if ("TagCode" in sel) return `${sel.TagCode.tag}: ${sel.TagCode.code}`;
   if ("Dist" in sel) return `Distribution: ${sel.Dist}`;
@@ -128,11 +135,18 @@ function SelectorItem({ sel }: { sel: Selector }) {
 interface RequirementCardProps {
   req: MQLRequirement;
   auditReq?: AuditResult["per_requirement"][number];
+  auditById?: Record<string, AuditResult["per_requirement"][number]>;
 }
 
-function RequirementCard({ req, auditReq }: RequirementCardProps) {
-  const quantityLabel = formatQuantity(req.query.quantity);
-  const isLimit = req.query.type === "Limit";
+function RequirementCard({ req, auditReq, auditById }: RequirementCardProps) {
+  const description = req.meta?.description ?? req.description ?? req.meta?.id ?? "Requirement";
+  const semanticAmount = req.lower?.kind === "FIXED" ? req.lower.value : null;
+  const quantityLabel = req.query
+    ? formatQuantity(req.query.quantity)
+    : semanticAmount === null
+      ? "Varies by choice"
+      : `${semanticAmount} ${req.contribution?.unit?.toLowerCase().replace(/_/g, " ") ?? "items"}`;
+  const isLimit = req.query?.type === "Limit";
   const satisfied = auditReq?.satisfied;
   const selectedCourses = auditReq?.selected ?? [];
 
@@ -156,7 +170,7 @@ function RequirementCard({ req, auditReq }: RequirementCardProps) {
             </span>
           )}
           <p className="font-semibold text-gray-800 text-sm">
-            {req.description}
+            {description}
           </p>
         </div>
         <span
@@ -166,7 +180,7 @@ function RequirementCard({ req, auditReq }: RequirementCardProps) {
               : "bg-blue-100 text-blue-700"
           }`}
         >
-          {isLimit ? "Limit" : "Select"} · {quantityLabel}
+          {req.obligation ? req.obligation.toLowerCase() : isLimit ? "Limit" : "Select"} · {quantityLabel}
         </span>
       </div>
 
@@ -185,15 +199,56 @@ function RequirementCard({ req, auditReq }: RequirementCardProps) {
       )}
 
       {/* Show selectors if not yet audited or not satisfied */}
-      {(auditReq === undefined || !satisfied) && (
+      {req.selector && (
+        <div className="mt-1 flex flex-col gap-2">
+          <RequirementExpression selector={req.selector} />
+          {req.active_when && req.active_when.kind !== "CONSTANT" && (
+            <div>
+              <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">Active when</p>
+              <ActivationExpression condition={req.active_when} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {(auditReq === undefined || !satisfied) && !req.selector && req.query && (
         <ul className="flex flex-col gap-1">
           {req.query.selector.map((sel, j) => (
             <SelectorItem key={j} sel={sel} />
           ))}
         </ul>
       )}
+
+      {req.children && req.children.length > 0 && (
+        <div className="ml-2 mt-1 flex flex-col gap-2 border-l-2 border-slate-200 pl-3">
+          {req.children.map((child) => (
+            <RequirementCard
+              key={child.requirement_id ?? child.meta?.id}
+              req={child}
+              auditReq={auditById?.[child.requirement_id ?? child.meta?.id ?? ""]}
+              auditById={auditById}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
+}
+
+function ChoiceRequirementCard({ description, branches, auditById }: { description: string; branches: MQLRequirement[]; auditById: Record<string, AuditResult["per_requirement"][number]> }) {
+  const audits = branches.map((branch) => auditById[branch.requirement_id ?? branch.meta?.id ?? ""]).filter(Boolean);
+  const satisfied = audits.some((audit) => audit.active && audit.satisfied);
+  const evaluated = audits.length > 0;
+  return <div className={`rounded-lg border p-4 ${!evaluated ? "border-gray-200 bg-gray-50" : satisfied ? "border-green-200 bg-green-50" : "border-red-200 bg-red-50"}`}>
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-2"><span className={satisfied ? "text-green-600" : evaluated ? "text-red-500" : "text-gray-400"}>{evaluated ? satisfied ? "✓" : "✗" : "○"}</span><p className="font-semibold text-gray-800 text-sm">{description}</p></div>
+      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">Complete one path</span>
+    </div>
+    <div className="flex flex-col gap-2">{branches.map((branch, index) => <div key={branch.requirement_id ?? branch.meta?.id}>
+      {index > 0 && <div className="my-2 flex items-center gap-2"><span className="h-px flex-1 bg-gray-200" /><span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-amber-700">OR</span><span className="h-px flex-1 bg-gray-200" /></div>}
+      <RequirementCard req={branch} auditReq={auditById[branch.requirement_id ?? branch.meta?.id ?? ""]} auditById={auditById} />
+    </div>)}</div>
+  </div>;
 }
 
 // ---------- Main component ----------
@@ -204,6 +259,7 @@ function Programs() {
   const { isAuthenticated } = useAuth();
   const { worksheets, activeWorksheetId, activeWorksheet } =
     useWorksheetManager();
+  const worksheetMajors: WorksheetMajor[] = activeWorksheet?.majors ?? [];
   const { addProgram } = useWorksheetActions();
   const { uniqueCourses } = useWorksheetData();
 
@@ -242,15 +298,15 @@ function Programs() {
   }, [sortedMajors, searchTerm]);
 
   const runAudit = useCallback(
-    async (majorId: string, specialization: string, mql: MQLQueryFile) => {
+    async (majorId: string, specialization: string, _mql: MQLQueryFile) => {
+      const selected = worksheetMajors.find(
+        (item) => item.major_id === majorId && item.program_id === specialization,
+      );
+      if (!selected || !activeWorksheetId) return;
       setIsLoadingAudit(true);
       setAuditResult(null);
       try {
-        const result = await apiRunAudit(
-          uniqueCourses,
-          appData!.course_database.getAllCourses(),
-          mql,
-        );
+        const result = await apiRunAudit(Number(activeWorksheetId), selected.id);
         setAuditResult(result);
       } catch (e) {
         console.error("Audit failed:", e);
@@ -258,7 +314,7 @@ function Programs() {
         setIsLoadingAudit(false);
       }
     },
-    [uniqueCourses],
+    [worksheetMajors, activeWorksheetId],
   );
 
   const handleSelectMajor = useCallback(
@@ -286,10 +342,40 @@ function Programs() {
     if (!activeWorksheet || !selectedMajorInfo || !selectedSpecialization)
       return false;
     const spec = selectedSpecialization.replace(".mql", "");
-    return (activeWorksheet.majors ?? []).some(
-      (m) => m.major_id === selectedMajorInfo.id && m.specialization === spec,
+    return worksheetMajors.some(
+      (m) => m.major_id === selectedMajorInfo.id && m.program_id === spec,
     );
-  }, [activeWorksheet?.majors, selectedMajorInfo?.id, selectedSpecialization]);
+  }, [worksheetMajors, selectedMajorInfo?.id, selectedSpecialization]);
+
+  const selectedWorksheetMajor = useMemo(() => {
+    if (!selectedMajorInfo || !selectedSpecialization) return undefined;
+    return worksheetMajors.find(
+      (item) => item.major_id === selectedMajorInfo.id && item.program_id === selectedSpecialization,
+    );
+  }, [worksheetMajors, selectedMajorInfo?.id, selectedSpecialization]);
+
+  const saveProgramConfiguration = async (
+    declaredChoices: Record<string, unknown>,
+    factIds: string[],
+  ) => {
+    if (!selectedWorksheetMajor || !activeWorksheetId) return;
+    const updated = await apiUpdateWorksheetMajor(
+      Number(activeWorksheetId), selectedWorksheetMajor.id,
+      { declared_choices: declaredChoices, fact_ids: factIds },
+    );
+    setUserData((previous) => previous && ({
+      ...previous,
+      FYP: {
+        ...previous.FYP,
+        worksheets: previous.FYP.worksheets.map((worksheet) =>
+          worksheet.id !== activeWorksheetId ? worksheet : {
+            ...worksheet,
+            majors: (worksheet.majors ?? []).map((item) => item.id === updated.id ? updated : item),
+          },
+        ),
+      },
+    }));
+  };
 
   const handleAddMajor = async () => {
     if (!selectedMajorInfo || !selectedSpecialization) return;
@@ -353,13 +439,17 @@ function Programs() {
     });
   };
 
-  // Map audit results by description for quick lookup
-  const auditByDescription = useMemo(() => {
+  // Requirement descriptions are mutable display text; semantic IDs are stable.
+  const auditById = useMemo(() => {
     if (!auditResult) return {};
     return Object.fromEntries(
-      auditResult.per_requirement.map((r) => [r.description, r]),
+      auditResult.per_requirement.map((r) => [r.requirement_id, r]),
     );
   }, [auditResult]);
+  const requirementDisplayItems = useMemo(
+    () => groupRequirements(mqlData?.requirements ?? [], mqlData?.choices),
+    [mqlData],
+  );
 
   if (!appData) return <div>Loading courses and majors...</div>;
 
@@ -579,13 +669,13 @@ function Programs() {
                   {auditResult && (
                     <span
                       className={`text-sm font-medium px-2 py-0.5 rounded-full ${
-                        auditResult.total_satisfied ===
+                        auditResult.per_requirement.filter((r) => r.satisfied).length ===
                         auditResult.per_requirement.length
                           ? "bg-green-100 text-green-700"
                           : "bg-yellow-100 text-yellow-700"
                       }`}
                     >
-                      {auditResult.total_satisfied}/
+                      {auditResult.per_requirement.filter((r) => r.satisfied).length}/
                       {auditResult.per_requirement.length} satisfied
                     </span>
                   )}
@@ -622,6 +712,56 @@ function Programs() {
                 </DropdownMenu>
               </div>
 
+              {mqlData && selectedWorksheetMajor &&
+                ((mqlData.choices?.some((choice) => choice.owner === "DECLARED") ?? false) ||
+                  (mqlData.facts?.length ?? 0) > 0) && (
+                <div className="mb-4 rounded-lg border border-blue-100 bg-blue-50 p-3">
+                  <p className="mb-2 text-sm font-semibold text-blue-900">Audit configuration</p>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {mqlData.choices?.filter((choice) => choice.owner === "DECLARED").map((choice) => {
+                      const choiceId = String(choice.meta.id);
+                      return (
+                        <label key={choiceId} className="text-xs text-gray-700">
+                          <span className="mb-1 block font-medium">{choice.description ?? choiceId}</span>
+                          <select
+                            className="w-full rounded border border-gray-300 bg-white px-2 py-1"
+                            value={String(selectedWorksheetMajor.declared_choices[choiceId] ?? "")}
+                            onChange={(event) => void saveProgramConfiguration(
+                              { ...selectedWorksheetMajor.declared_choices, [choiceId]: event.target.value },
+                              selectedWorksheetMajor.fact_ids,
+                            )}
+                          >
+                            <option value="" disabled>Select…</option>
+                            {choice.alternatives.map((alternative: unknown) => (
+                              <option key={String(alternative)} value={String(alternative)}>{String(alternative)}</option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })}
+                    {mqlData.facts?.map((fact) => {
+                      const factId = String(fact.meta.id);
+                      const enabled = selectedWorksheetMajor.fact_ids.includes(factId);
+                      return (
+                        <label key={factId} className="flex items-start gap-2 text-xs text-gray-700">
+                          <input
+                            type="checkbox"
+                            checked={enabled}
+                            onChange={(event) => void saveProgramConfiguration(
+                              selectedWorksheetMajor.declared_choices,
+                              event.target.checked
+                                ? [...selectedWorksheetMajor.fact_ids, factId]
+                                : selectedWorksheetMajor.fact_ids.filter((id) => id !== factId),
+                            )}
+                          />
+                          <span>{fact.description ?? factId}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {isLoadingMQL ? (
                 <div className="flex items-center justify-center flex-1 text-gray-400 text-sm">
                   Loading requirements...
@@ -632,13 +772,9 @@ function Programs() {
                 </div>
               ) : (
                 <div className="flex flex-col gap-3 overflow-y-auto">
-                  {mqlData.requirements.map((req, i) => (
-                    <RequirementCard
-                      key={i}
-                      req={req}
-                      auditReq={auditByDescription[req.description]}
-                    />
-                  ))}
+                  {requirementDisplayItems.map((item) => item.kind === "choice"
+                    ? <ChoiceRequirementCard key={item.id} description={item.description} branches={item.branches} auditById={auditById} />
+                    : <RequirementCard key={item.id} req={item.requirement} auditReq={auditById[item.requirement.requirement_id ?? item.requirement.meta?.id ?? ""]} auditById={auditById} />)}
                 </div>
               )}
             </section>

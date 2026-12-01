@@ -2,7 +2,6 @@ import requests
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.pagination import LimitOffsetPagination
 from .models import Course
 from .serializers import CourseSerializer, CourseDetailSerializer
 from drf_spectacular.utils import extend_schema, OpenApiParameter
@@ -10,19 +9,15 @@ from drf_spectacular.utils import extend_schema, OpenApiParameter
 # Create your views here.
 
 
-class CourseLimitOffsetPagination(LimitOffsetPagination):
-    default_limit = 100
-    limit_query_param = 'limit'
-
-
 class CourseListView(generics.ListAPIView):
     serializer_class = CourseSerializer
-    pagination_class = CourseLimitOffsetPagination
+    pagination_class = None
 
     def get_queryset(self):
         return Course.objects.prefetch_related(
             # Prefetch(
             'courseinstance_set__course_codes',
+            'courseinstance_set__course_professors',
             # queryset=CourseInstance.objects.select_related('course')
             # .prefetch_related('course_professors', 'course_codes')
             # ),
