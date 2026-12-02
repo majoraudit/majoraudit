@@ -1,6 +1,6 @@
 import { fetchCsrfToken } from "./apiClient";
 import { apiUrl } from "@/constants";
-import type { MQLQueryFile } from "@/types/schema/mql/mql";
+import type { MQLQueryFile, MQLRequirement } from "@/types/schema/mql/mql";
 
 const catalogYear = "2026-2027";
 
@@ -51,6 +51,7 @@ export interface AuditRequirement {
   satisfied: boolean;
   progress: Rational;
   selected: { course_id: string }[];
+  satisfiedChildren?: { description: string; selected: AuditRequirement["selected"] }[];
 }
 export interface EngineAudit {
   status: string;
@@ -59,7 +60,7 @@ export interface EngineAudit {
   effects: unknown[];
   assignments: { attempt_id: string; requirement_id: string; constraint_ids: string[] }[];
   rejections: unknown[];
-  requirements: Omit<AuditRequirement, "description" | "selected">[];
+  requirements: Omit<AuditRequirement, "description" | "selected" | "satisfiedChildren">[];
   totals: unknown[];
   objective: unknown;
   // The primary audit endpoint intentionally skips the expensive candidate
@@ -79,8 +80,52 @@ export interface AuditResult {
   per_requirement: AuditRequirement[];
 }
 
-function flattenRequirements(requirements: any[]): any[] {
+function flattenRequirements(requirements: MQLRequirement[]): MQLRequirement[] {
   return requirements.flatMap((req) => [req, ...flattenRequirements(req.children ?? [])]);
+}
+
+export function projectAuditRequirements({ program, attempts, audit }: Pick<AuditResult, "program" | "attempts" | "audit">): AuditRequirement[] {
+  const definitions = new Map(flattenRequirements(program.requirements).map((req) => [String(req.meta?.id), req]));
+  const courseByAttempt = new Map(attempts.map((attempt) => [attempt.attempt_id, attempt.canonical_course_id]));
+  const coursesByRequirement = new Map<string, string[]>();
+  for (const { attempt_id, requirement_id } of audit.assignments) {
+    const courses = coursesByRequirement.get(requirement_id) ?? [];
+    courses.push(courseByAttempt.get(attempt_id) ?? attempt_id);
+    coursesByRequirement.set(requirement_id, courses);
+  }
+  const results = new Map(audit.requirements.map((result) => [result.requirement_id, result]));
+  const projected = new Map<string, AuditRequirement>();
+
+  function project(result: EngineAudit["requirements"][number]): AuditRequirement {
+    const id = result.requirement_id;
+    const cached = projected.get(id);
+    if (cached) return cached;
+
+    const definition = definitions.get(id);
+    const directCourses = coursesByRequirement.get(id) ?? [];
+    const row: AuditRequirement = {
+      ...result,
+      description: definition?.meta?.description ?? id,
+      selected: directCourses.map((course_id) => ({ course_id })),
+    };
+    projected.set(id, row);
+
+    if (definition?.selector?.kind === "CHILD_REQUIREMENTS") {
+      const courses = new Set(directCourses);
+      row.satisfiedChildren = [];
+      for (const childId of definition.selector.child_ids) {
+        const child = results.get(childId);
+        if (!child?.active || !child.satisfied) continue;
+        const match = project(child);
+        row.satisfiedChildren.push({ description: match.description, selected: match.selected });
+        for (const { course_id } of match.selected) courses.add(course_id);
+      }
+      row.selected = [...courses].map((course_id) => ({ course_id }));
+    }
+    return row;
+  }
+
+  return audit.requirements.map(project);
 }
 
 export async function apiRunAudit(worksheetId: number, worksheetMajorId: number): Promise<AuditResult> {
@@ -92,13 +137,5 @@ export async function apiRunAudit(worksheetId: number, worksheetMajorId: number)
   });
   const body = await res.json();
   if (!res.ok) throw new Error(body.message ?? `Audit failed: ${res.status}`);
-  const descriptions = Object.fromEntries(flattenRequirements(body.program.requirements).map((r) => [String(r.meta.id), r.meta.description ?? r.meta.id]));
-  const assignments = body.audit.assignments as EngineAudit["assignments"];
-  const courseByAttempt = Object.fromEntries(body.attempts.map((attempt: any) => [attempt.attempt_id, attempt.canonical_course_id]));
-  body.per_requirement = body.audit.requirements.map((req: any) => ({
-    ...req,
-    description: descriptions[req.requirement_id] ?? req.requirement_id,
-    selected: assignments.filter((a) => a.requirement_id === req.requirement_id).map((a) => ({ course_id: courseByAttempt[a.attempt_id] ?? a.attempt_id })),
-  }));
-  return body;
+  return { ...body, per_requirement: projectAuditRequirements(body) };
 }

@@ -68,15 +68,41 @@ interface RequirementDetailProps {
 }
 
 function RequirementDetail({ req, auditReq }: RequirementDetailProps) {
-  const slots = buildSlots(req);
+  const countsCredits = req.contribution?.kind === "CREDITS";
+  const slots = countsCredits ? [] : buildSlots(req);
   const selectedCourses = auditReq?.selected ?? [];
 
   return (
     <div className="p-2 mt-2">
       <div className="space-y-3">
         {req.selector && <RequirementExpression selector={req.selector} />}
+        {countsCredits && (
+          <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4 text-sm">
+            {auditReq ? (
+              <p className={auditReq.satisfied ? "text-green-700" : "text-red-600"}>
+                {auditReq.satisfied ? "Fulfilled" : "Not fulfilled"}
+              </p>
+            ) : (
+              <p className="text-gray-500">Not yet evaluated</p>
+            )}
+            {selectedCourses.length > 0 && (
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Matched courses">
+                {[...new Set(selectedCourses.map(({ course_id }) => course_id))].map((code) => (
+                  <span key={code} className="rounded border border-green-300 px-1.5 py-0.5 font-mono text-green-700">
+                    {code}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {slots.map((label, i) => {
-          const fulfilledBy = selectedCourses[i]?.course_id;
+          const isChildSlot = req.selector?.kind === "CHILD_REQUIREMENTS";
+          const child = auditReq?.satisfiedChildren?.[i];
+          const fulfilledBy = isChildSlot
+            ? child?.selected.map(({ course_id }) => course_id).join(", ")
+            : selectedCourses[i]?.course_id;
+          const childFulfilled = isChildSlot && i < (auditReq?.q ?? 0);
           const isEvaluated = auditReq !== undefined;
 
           return (
@@ -89,7 +115,7 @@ function RequirementDetail({ req, auditReq }: RequirementDetailProps) {
                   </span>
                   <div className="text-sm text-gray-700 mt-1 flex items-center font-mono">
                     <span className="w-2 h-2 bg-gray-400 rounded-full mr-2 flex-shrink-0" />
-                    {label}
+                    {child?.description ?? label}
                   </div>
                 </div>
                 <div>
@@ -102,11 +128,11 @@ function RequirementDetail({ req, auditReq }: RequirementDetailProps) {
                         <span className="w-2 h-2 rounded-full mr-2 flex-shrink-0 bg-gray-300" />
                         <span className="text-gray-400">Not yet evaluated</span>
                       </>
-                    ) : fulfilledBy ? (
+                    ) : fulfilledBy || childFulfilled ? (
                       <>
                         <span className="w-2 h-2 rounded-full mr-2 flex-shrink-0 bg-green-500" />
                         <span className="text-green-700 font-medium">
-                          Fulfilled by {fulfilledBy}
+                          {fulfilledBy ? `Fulfilled by ${fulfilledBy}` : "Fulfilled"}
                         </span>
                       </>
                     ) : (
