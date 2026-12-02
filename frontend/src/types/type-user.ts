@@ -63,6 +63,7 @@ export interface FYP {
 export interface User {
 	first_name: string;
   last_name: string;
+  avatarUrl?: string | null;
 	netID: string;
 	classYear?: string;
 	intendedLanguageCode?: string;

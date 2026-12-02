@@ -75,6 +75,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({
         ...(prev ?? initialUserData),
         first_name: profile.first_name,
         last_name: profile.last_name,
+        avatarUrl: profile.avatar_url,
         netID: profile.email.split("@")[0],
         classYear:
           profile.class_year != null ? String(profile.class_year) : undefined,

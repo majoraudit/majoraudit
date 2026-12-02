@@ -5,6 +5,7 @@ export type ProfileResponse = {
   email: string;
   first_name: string;
   last_name: string;
+  avatar_url: string | null;
   class_year: number | null;
   intended_language_code: string;
   language_requirement: string;

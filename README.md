@@ -36,6 +36,12 @@ Dockerfile, or Compose configuration changes:
 docker compose up
 ```
 
+The header displays the signed-in user's [Yalemoji](https://github.com/yav-fi/yalemoji)
+PNG. Set `YALEMOJI_API_KEY` in the backend environment to the app's Yalemoji API
+key, then recreate the backend container after changing it. Lookups use the CAS
+NetID and run only on the server. Missing avatars, an unset key, or lookup failures
+use Yalemoji's public default PNG; image loading failures also fall back to it.
+
 Open <https://localhost:5173>. The frontend uses HTTPS because Yale NetID/CAS
 authentication requires a secure redirect target. The container creates a
 self-signed localhost certificate automatically; accept the browser's

@@ -253,6 +253,7 @@ if DEBUG:
 
 YALIES_URL = os.getenv('YALIES_URL')
 YALIES_API_KEY = os.getenv('YALIES_API_KEY')
+YALEMOJI_API_KEY = os.getenv('YALEMOJI_API_KEY', '')
 
 # MQL 0.2 degree-audit data embedded in the container image.
 MAJORS_DATA_ROOT = Path(os.getenv('MAJORS_DATA_ROOT', '/opt/majoraudit/majors'))

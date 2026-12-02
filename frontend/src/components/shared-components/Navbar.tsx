@@ -1,8 +1,6 @@
 import { useUser } from "@/contexts/UserContext";
-import { useApp } from "@/contexts/AppContext";
 
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useEffect } from "react";
 
 import { Info, MessageSquareWarning, LogOut, LogIn, User } from "lucide-react";
 
@@ -18,16 +16,14 @@ import { useAuth } from "@/contexts/AuthContext";
 
 // import sunIcon from "../assets/sun.svg";
 
+const DEFAULT_AVATAR_URL = "https://www.yalemoji.com/assets/default-avatar.png?v=2";
+
 function Navbar() {
   const location = useLocation();
   const currentPath = location.pathname;
 
   const { isAuthenticated, login, logout } = useAuth();
   const { userData } = useUser();
-
-  const initials = userData
-    ? `${userData.first_name?.[0] ?? ""}${userData.last_name?.[0] ?? ""}`.toUpperCase()
-    : "";
 
   const navigate = useNavigate();
 
@@ -80,9 +76,20 @@ function Navbar() {
           <DropdownMenu>
             <DropdownMenuTrigger
               aria-label="Account menu"
-              className="flex bg-brand-blue p-3 rounded-full text-white w-10 h-10 items-center justify-center cursor-pointer"
+              className="flex bg-brand-blue rounded-full w-10 h-10 overflow-hidden items-center justify-center cursor-pointer"
             >
-              {initials || <User size={20} />}
+              <img
+                src={isAuthenticated ? userData?.avatarUrl || DEFAULT_AVATAR_URL : DEFAULT_AVATAR_URL}
+                alt=""
+                width={40}
+                height={40}
+                className="w-full h-full object-contain"
+                onError={(event) => {
+                  if (event.currentTarget.src !== DEFAULT_AVATAR_URL) {
+                    event.currentTarget.src = DEFAULT_AVATAR_URL;
+                  }
+                }}
+              />
             </DropdownMenuTrigger>
 
             <DropdownMenuContent className="w-48" align="end" sideOffset={10}>

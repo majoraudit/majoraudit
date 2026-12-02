@@ -110,8 +110,65 @@ class ProfileTests(APITestCase):
         expected_fields = {
             'id', 'email', 'first_name', 'last_name',
             'class_year', 'intended_language_code', 'language_requirement',
+            'avatar_url',
         }
         self.assertEqual(set(response.data.keys()), expected_fields)
+
+    @override_settings(YALEMOJI_API_KEY='')
+    @patch('authentication.serializers.requests.get')
+    def test_avatar_without_api_key_skips_lookup(self, get):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(self.url, secure=True)
+        self.assertIsNone(response.data['avatar_url'])
+        get.assert_not_called()
+
+    @override_settings(YALEMOJI_API_KEY='server-only-key')
+    @patch('authentication.serializers.requests.get')
+    def test_profile_resolves_avatar_using_cas_netid(self, get):
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = {
+            'version': 2,
+            'png_url': 'https://storage.googleapis.com/avatars/opaque/2/avatar.png',
+        }
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(self.url, secure=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['avatar_url'], get.return_value.json.return_value['png_url'])
+        get.assert_called_once_with(
+            'https://www.yalemoji.com/api/v1/users/testuser/avatar',
+            headers={'Authorization': 'Bearer server-only-key'},
+            timeout=3,
+        )
+        self.assertNotIn('server-only-key', response.content.decode())
+
+    @override_settings(YALEMOJI_API_KEY='server-only-key')
+    @patch('authentication.serializers.requests.get')
+    def test_avatar_failures_preserve_profile(self, get):
+        self.client.force_authenticate(user=self.user)
+        for status_code in (401, 404, 429, 503):
+            with self.subTest(status_code=status_code):
+                get.return_value = Mock(status_code=status_code)
+                get.return_value.raise_for_status.side_effect = requests.HTTPError()
+                response = self.client.get(self.url, secure=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertIsNone(response.data['avatar_url'])
+                if status_code == 404:
+                    get.return_value.json.assert_not_called()
+
+        for payload in (None, [], {}, {'png_url': 'javascript:alert(1)'}, {'png_url': 'http://example.com/a.png'}):
+            with self.subTest(payload=payload):
+                get.return_value = Mock(status_code=200)
+                get.return_value.json.return_value = payload
+                response = self.client.get(self.url, secure=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertIsNone(response.data['avatar_url'])
+
+        for error in (requests.Timeout(), ValueError('invalid JSON')):
+            with self.subTest(error=type(error).__name__):
+                get.side_effect = error
+                response = self.client.get(self.url, secure=True)
+                self.assertEqual(response.status_code, 200)
+                self.assertIsNone(response.data['avatar_url'])
 
     def test_user_can_patch_class_year(self):
         self.client.force_login(user=self.user)
