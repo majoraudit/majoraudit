@@ -117,13 +117,14 @@ def build_transcript(selected: WorksheetMajor, codes_by_course: dict[int, list[s
     )
     for semester in classes:
         for item in semester.userworksheetclass_set.all():
-            course = item.course or item.course_instance.course
-            possible = (
+            custom = item.custom_course
+            course = None if custom else item.course or item.course_instance.course
+            possible = [f"CUSTOM{item.pk}"] if custom else (
                 _instance_codes(item.course_instance)
                 if item.course_instance_id
                 else codes_by_course.get(course.pk, [])
             )
-            enrolled = item.enrolled_course_code.replace(" ", "").upper()
+            enrolled = possible[0] if custom else item.enrolled_course_code.replace(" ", "").upper()
             if not enrolled:
                 if not possible:
                     raise AuditDataConflict(
@@ -137,7 +138,7 @@ def build_transcript(selected: WorksheetMajor, codes_by_course: dict[int, list[s
             attempts.append({
                 "attempt_id": str(item.pk),
                 "canonical_course_id": enrolled,
-                "earned_credit_units": int(Decimal(course.credits) * 2),
+                "earned_credit_units": int(Decimal(str(custom['credits']) if custom else course.credits) * 2),
                 "grade": item.grade,
                 "grading_mode": "crdf" if item.creditdf else item.grading_mode,
                 "graduate_grade": item.graduate_grade,
@@ -182,6 +183,26 @@ def build_profile(selected: WorksheetMajor, asset: ProgramAsset) -> dict:
 
 def run_audit(selected: WorksheetMajor, asset: ProgramAsset) -> tuple[dict, list[dict]]:
     catalog_document, codes = build_catalog()
+    for item in selected.worksheet.userworksheetsemester_set.filter(
+        is_completed=True
+    ).values_list('userworksheetclass__id', 'userworksheetclass__custom_course'):
+        class_id, custom = item
+        if custom is None:
+            continue
+        # Custom entries have their own identity; a typed code cannot impersonate a catalog course.
+        canonical_id = f"CUSTOM{class_id}"
+        catalog_document['courses'].append({
+            'canonical_course_id': canonical_id,
+            'subject': 'CUSTOM',
+            'number': class_id,
+            'code': canonical_id,
+            'codes': [canonical_id],
+            'credit_units': int(Decimal(str(custom['credits'])) * 2),
+            'attributes': [],
+            'distributions': [custom['distribution']],
+            'format': 'lecture',
+            'language': None,
+        })
     transcript = build_transcript(selected, codes)
     profile = build_profile(selected, asset)
     result = audit_ir(

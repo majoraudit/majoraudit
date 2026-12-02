@@ -1,9 +1,24 @@
+import math
+
 from rest_framework import serializers
 from .models import UserWorksheet, UserWorksheetSemester, UserWorksheetClass
-from courses.models import Course, CourseInstance
+from courses.models import Course, CourseInstance, Distributionals
+
+
+class CustomCourseSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=200)
+    code = serializers.CharField(max_length=24, allow_blank=True)
+    credits = serializers.FloatField(min_value=0.5)
+    distribution = serializers.ChoiceField(choices=Distributionals.choices)
+
+    def validate_credits(self, value):
+        if not math.isfinite(value) or not (value * 2).is_integer():
+            raise serializers.ValidationError("Credits must be in increments of 0.5.")
+        return value
 
 
 class UserWorksheetClassSerializer(serializers.ModelSerializer):
+    custom_course = CustomCourseSerializer(required=False, allow_null=True)
     course = serializers.SlugRelatedField(
         slug_field='external_id',
         queryset=Course.objects.all(),
@@ -20,7 +35,7 @@ class UserWorksheetClassSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserWorksheetClass
         fields = [
-            'id', 'course', 'course_instance', 'creditdf', 'grade',
+            'id', 'course', 'course_instance', 'custom_course', 'creditdf', 'grade',
             'grading_mode', 'graduate_grade', 'source', 'enrolled_course_code',
             'year_of_study_override',
         ]
@@ -44,6 +59,12 @@ class UserWorksheetClassSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        sources = [attrs.get(name, getattr(self.instance, name, None))
+                   for name in ('course', 'course_instance', 'custom_course')]
+        if sum(value is not None for value in sources) != 1:
+            raise serializers.ValidationError(
+                "Provide exactly one of course, course_instance, or custom_course."
+            )
         enrolled = attrs.get("enrolled_course_code")
         if enrolled is None:
             return attrs

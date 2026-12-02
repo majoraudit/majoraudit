@@ -129,18 +129,22 @@ export function useWorksheetActions() {
       if (!semester) return { ok: false, error: "Semester not found." };
 
       const courseAlreadyExists = semester.studentCourses.some(
-        (sc: StudentCourse) => (sc.course.codes?.[0] === newCourse.course.codes?.[0] || (sc.course.id != null && sc.course.id === newCourse.course.id))
+        (sc: StudentCourse) => newCourse.course.customCourse
+          ? Boolean(sc.course.customCourse) && sc.course.title === newCourse.course.title && sc.course.codes[0] === newCourse.course.codes[0]
+          : !sc.course.customCourse && (sc.course.codes?.[0] === newCourse.course.codes?.[0] || (sc.course.id != null && sc.course.id === newCourse.course.id))
       );
       if (courseAlreadyExists) return { ok: false, error: "Course already in semester." };
 
       // Add on the backend using the semester's backend ID
-      if (newCourse.course.id == null) {
+      if (!newCourse.course.customCourse && newCourse.course.id == null) {
         return { ok: false, error: "Course is missing its catalog identifier." };
       }
       const created = await apiAddCourse(
         parseInt(activeWorksheetId),
         semester.id,
-        newCourse.course.instanceId != null
+        newCourse.course.customCourse
+          ? { custom_course: newCourse.course.customCourse }
+          : newCourse.course.instanceId != null
           ? {
               course_instance: newCourse.course.instanceId,
               enrolled_course_code:
@@ -155,6 +159,9 @@ export function useWorksheetActions() {
 
       const courseWithId: StudentCourse = {
         ...newCourse,
+        course: created.custom_course
+          ? { ...newCourse.course, id: `custom-${created.id}` }
+          : newCourse.course,
         worksheetClassId: created.id,
         enrolledCourseCode: created.enrolled_course_code || newCourse.course.codes[0],
       };
@@ -186,8 +193,10 @@ export function useWorksheetActions() {
       // Find the StudentCourse entry to get its backend ID
       const studentCourse = semester.studentCourses.find(
         (sc: StudentCourse) =>
-          sc.course.codes?.[0] === courseToRemove.codes?.[0] &&
-          sc.course.title === courseToRemove.title
+          courseToRemove.id != null
+            ? sc.course.id === courseToRemove.id
+            : sc.course.codes?.[0] === courseToRemove.codes?.[0] &&
+              sc.course.title === courseToRemove.title
       );
       if (!studentCourse) return { ok: false, error: "Course not found in semester." };
 
@@ -202,11 +211,7 @@ export function useWorksheetActions() {
             : {
                 ...s,
                 studentCourses: s.studentCourses.filter(
-                  (sc: StudentCourse) =>
-                    !(
-                      sc.course.codes?.[0] === courseToRemove.codes?.[0] &&
-                      sc.course.title === courseToRemove.title
-                    )
+                  (sc: StudentCourse) => sc !== studentCourse
                 ),
               }
         ),
