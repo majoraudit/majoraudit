@@ -102,6 +102,10 @@ def _year_of_study(selected: WorksheetMajor, worksheet_class) -> int:
     return year
 
 
+def _custom_course_code(custom: dict) -> str:
+    return f"{custom['code'] or custom['title']}*"
+
+
 def build_transcript(selected: WorksheetMajor, codes_by_course: dict[int, list[str]]) -> dict:
     approvals = {
         item.worksheet_class_id: item.approved_for
@@ -145,8 +149,8 @@ def build_transcript(selected: WorksheetMajor, codes_by_course: dict[int, list[s
                 "source": item.source,
                 "term": f"{semester.year}{semester.season}",
                 "year_of_study": _year_of_study(selected, item),
-                "enrolled_subject": "".join(ch for ch in enrolled if not ch.isdigit()),
-                "enrolled_under_code": enrolled,
+                "enrolled_subject": "CUSTOM" if custom else "".join(ch for ch in enrolled if not ch.isdigit()),
+                "enrolled_under_code": _custom_course_code(custom) if custom else enrolled,
                 "approved_for": approvals.get(item.pk, []),
             })
     return {"schema_version": "0.2.0", "credit_scale": 2, "attempts": attempts}
@@ -195,8 +199,8 @@ def run_audit(selected: WorksheetMajor, asset: ProgramAsset) -> tuple[dict, list
             'canonical_course_id': canonical_id,
             'subject': 'CUSTOM',
             'number': class_id,
-            'code': canonical_id,
-            'codes': [canonical_id],
+            'code': _custom_course_code(custom),
+            'codes': [_custom_course_code(custom)],
             'credit_units': int(Decimal(str(custom['credits'])) * 2),
             'attributes': [],
             'distributions': [custom['distribution']],

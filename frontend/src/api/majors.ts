@@ -75,7 +75,7 @@ export interface AuditResult {
   catalog_year: string;
   majors_revision: string;
   program: { major_id: string; program_id: string; semantic_program_id: string; schema_version: string; requirements: any[] };
-  attempts: { attempt_id: string; canonical_course_id: string }[];
+  attempts: { attempt_id: string; canonical_course_id: string; enrolled_under_code?: string }[];
   audit: EngineAudit;
   per_requirement: AuditRequirement[];
 }
@@ -86,7 +86,7 @@ function flattenRequirements(requirements: MQLRequirement[]): MQLRequirement[] {
 
 export function projectAuditRequirements({ program, attempts, audit }: Pick<AuditResult, "program" | "attempts" | "audit">): AuditRequirement[] {
   const definitions = new Map(flattenRequirements(program.requirements).map((req) => [String(req.meta?.id), req]));
-  const courseByAttempt = new Map(attempts.map((attempt) => [attempt.attempt_id, attempt.canonical_course_id]));
+  const courseByAttempt = new Map(attempts.map((attempt) => [attempt.attempt_id, attempt.enrolled_under_code || attempt.canonical_course_id]));
   const coursesByRequirement = new Map<string, string[]>();
   for (const { attempt_id, requirement_id } of audit.assignments) {
     const courses = coursesByRequirement.get(requirement_id) ?? [];
