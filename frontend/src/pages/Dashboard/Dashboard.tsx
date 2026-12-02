@@ -4,10 +4,16 @@ import type { AuditResult } from "@/api/majors";
 import MajorRequirementList from "./components/MajorRequirementList";
 import MajorRequirementGraph from "./components/MajorRequirementGraph";
 import RequirementsZone from "./components/RequirementsZone";
+import {
+  getPlanSetupDescription,
+  getPlanSetupState,
+} from "./getPlanSetupState";
+import { createAddSemesterNavigationState } from "@/pages/CoursePlanning/coursePlanningNavigation";
 
 import trashcan from "./assets/trashcan.svg";
 
 import { useMemo, useEffect, useState, useCallback, useRef } from "react";
+import { Link } from "react-router-dom";
 
 import { useWorksheetManager } from "@/hooks/useWorksheetManager";
 import { useWorksheetActions } from "@/hooks/useWorksheetActions";
@@ -64,6 +70,15 @@ function Dashboard() {
   const auditResult = isLoadingAudit ? null : lastAuditResult;
 
   const worksheetMajors: WorksheetMajor[] = activeWorksheet?.majors ?? [];
+
+  const planSetupState = getPlanSetupState(activeWorksheet);
+  const needsMajor = planSetupState?.needsMajor ?? false;
+  const needsCourses = planSetupState?.needsCourses ?? false;
+  const needsSemester = planSetupState?.needsSemester ?? false;
+  const showGettingStarted = needsMajor || needsCourses;
+  const gettingStartedDescription = planSetupState
+    ? getPlanSetupDescription(planSetupState)
+    : "";
 
   const degreeMajor: WorksheetMajor | null = useMemo(() => {
     return (
@@ -254,6 +269,51 @@ function Dashboard() {
         activeProgramName={displayName}
       />
       */}
+
+      {showGettingStarted && (
+        <section
+          aria-labelledby="getting-started-heading"
+          className="w-full rounded-lg border border-blue-200 bg-blue-50 p-4 shadow-sm"
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2
+                id="getting-started-heading"
+                className="text-lg font-semibold text-gray-900"
+              >
+                Get started with your plan
+              </h2>
+              <p className="mt-1 text-sm text-gray-600">
+                {gettingStartedDescription}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2 sm:justify-end">
+              {needsMajor && (
+                <Link
+                  to="/programs"
+                  className="inline-flex items-center justify-center rounded-md bg-brand-blue px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2"
+                >
+                  Choose a major
+                </Link>
+              )}
+              {needsCourses && (
+                <Link
+                  to="/course-planning"
+                  state={
+                    needsSemester && activeWorksheet
+                      ? createAddSemesterNavigationState(activeWorksheet.id)
+                      : undefined
+                  }
+                  className="inline-flex items-center justify-center rounded-md border border-blue-300 bg-white px-4 py-2 text-sm font-semibold text-brand-blue shadow-sm transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2"
+                >
+                  {needsSemester ? "Add your first semester" : "Add classes"}
+                </Link>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="bg-white rounded-lg shadow p-4 w-full flex flex-col flex-1 min-h-[26rem]">
         <div className="flex flex-row items-center border-b mb-2">
