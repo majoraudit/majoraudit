@@ -131,7 +131,7 @@ function CoursePlanning() {
     setSelectedSemester(null);
   };
 
-  const handleCreateCustomCourse = (
+  const handleCreateCustomCourse = async (
     semester: StudentSemester,
     data: {
       title: string;
@@ -141,7 +141,7 @@ function CoursePlanning() {
     },
   ) => {
     const course: Course = {
-      id: Date.now(),
+      customCourse: data,
       codes: [data.code || "CUSTOM"],
       title: data.title,
       credit: data.credits,
@@ -155,7 +155,7 @@ function CoursePlanning() {
       status: "DA_COMPLETE",
     };
 
-    addCourse(semester.season, newStudentCourse);
+    return addCourse(semester.season, newStudentCourse);
   };
 
   const handleAddCatalogFromModal = async (
@@ -166,13 +166,13 @@ function CoursePlanning() {
       Number(course.id),
       semester.season,
     );
-    if (!destinationCourse) return;
+    if (!destinationCourse) return { ok: false, error: "Course is not offered in this semester." };
     const newStudentCourse: StudentCourse = {
       course: destinationCourse,
       term: semester.season,
       status: "DA_COMPLETE",
     };
-    addCourse(semester.season, newStudentCourse);
+    return addCourse(semester.season, newStudentCourse);
   };
 
   const openCourseDetailsModal = (course: Course) => {

@@ -2,16 +2,25 @@ import { apiClient } from "./apiClient";
 
 const BASE = "/worksheets";
 
+export interface CustomCourseData {
+  title: string;
+  code: string;
+  distribution: string;
+  credits: number;
+}
+
 export interface WorksheetCourse {
   id: number;
   course: number | null;
   course_instance: number | null;
+  custom_course: CustomCourseData | null;
   creditdf: boolean;
   enrolled_course_code: string;
 }
 
 // Exactly one of course or course_instance must be provided — mirrors the backend constraint
 export type CreateWorksheetCoursePayload =
+  | { custom_course: CustomCourseData; course?: never; course_instance?: never }
   | { course: string; course_instance?: never; creditdf?: boolean; enrolled_course_code?: string }
   | { course_instance: number; course?: never; creditdf?: boolean; enrolled_course_code?: string };
 

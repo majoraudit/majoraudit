@@ -7,7 +7,7 @@ interface CustomCourseModalProps {
   onClose: () => void;
   semester: StudentSemester | null;
   catalogCourses?: Course[];
-  onAddCatalog?: (semester: StudentSemester, course: Course) => void;
+  onAddCatalog?: (semester: StudentSemester, course: Course) => Promise<{ ok: boolean; error?: string }>;
   onCreate?: (
     semester: StudentSemester,
     data: {
@@ -16,7 +16,7 @@ interface CustomCourseModalProps {
       distribution: string;
       credits: number;
     },
-  ) => void;
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 function getSemesterDisplay(semester: StudentSemester) {
@@ -65,6 +65,7 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
   const [distribution, setDistribution] = useState("");
   const [credits, setCredits] = useState("1");
   const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
   // reset form when opening / switching semester
   useEffect(() => {
@@ -109,7 +110,8 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
 
   const { termLabel, academicYearLabel } = getSemesterDisplay(semester);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isSaving || !onCreate) return;
     if (!courseTitle.trim()) {
       setError("Course name is required.");
       return;
@@ -121,34 +123,48 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
     }
 
     const parsedCredits = Number(credits);
-    if (!Number.isFinite(parsedCredits) || parsedCredits <= 0) {
-      setError("Credits must be a number greater than 0.");
+    if (!Number.isFinite(parsedCredits) || parsedCredits < 0.5 || !Number.isInteger(parsedCredits * 2)) {
+      setError("Credits must be at least 0.5, in increments of 0.5.");
       return;
     }
 
-    if (onCreate) {
-      onCreate(semester, {
+    setIsSaving(true);
+    setError("");
+    try {
+      const result = await onCreate(semester, {
         title: courseTitle.trim(),
         code: courseCode.trim(),
         distribution,
         credits: parsedCredits,
       });
+      if (result.ok) onClose();
+      else setError(result.error || "Unable to save course. Please try again.");
+    } catch {
+      setError("Unable to save course. Please try again.");
+    } finally {
+      setIsSaving(false);
     }
-
-    onClose();
   };
 
-  const handlePickCatalogCourse = (course: Course) => {
-    if (semester && onAddCatalog) {
-      onAddCatalog(semester, course);
+  const handlePickCatalogCourse = async (course: Course) => {
+    if (isSaving || !onAddCatalog) return;
+    setIsSaving(true);
+    setError("");
+    try {
+      const result = await onAddCatalog(semester, course);
+      if (result.ok) onClose();
+      else setError(result.error || "Unable to save course. Please try again.");
+    } catch {
+      setError("Unable to save course. Please try again.");
+    } finally {
+      setIsSaving(false);
     }
-    onClose();
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
-      onClick={onClose}
+      onClick={() => { if (!isSaving) onClose(); }}
     >
       <div
         className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md mx-4 h-[32rem] flex flex-col"
@@ -168,6 +184,7 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
           <button
             type="button"
             className="text-gray-400 hover:text-gray-600 text-xl leading-none cursor-pointer"
+            disabled={isSaving}
             onClick={onClose}
           >
             ×
@@ -226,6 +243,7 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
                   <li key={course.id}>
                     <button
                       type="button"
+                      disabled={isSaving}
                       className="w-full text-left px-3 py-2 hover:bg-gray-50 cursor-pointer"
                       onClick={() => handlePickCatalogCourse(course)}
                     >
@@ -240,10 +258,12 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
                 ))
               )}
             </ul>
+            {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
             <div className="flex justify-end">
               <button
                 type="button"
                 className="px-3 py-2 rounded-md border bg-white text-sm hover:bg-gray-50 cursor-pointer"
+                disabled={isSaving}
                 onClick={onClose}
               >
                 Cancel
@@ -261,6 +281,7 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
                 <input
                   className="border rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. Independent Study, Research, Transfer Credit"
+                  maxLength={200}
                   value={courseTitle}
                   onChange={(e) => {
                     setCourseTitle(e.target.value);
@@ -274,6 +295,7 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
                 <input
                   className="border rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="e.g. CPSC 490, RSEA 123"
+                  maxLength={24}
                   value={courseCode}
                   onChange={(e) => setCourseCode(e.target.value)}
                 />
@@ -321,7 +343,7 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
                 </select>
               </div>
 
-              {error && <p className="text-xs text-red-600">{error}</p>}
+              {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
             </div>
 
             {/* Actions */}
@@ -329,6 +351,7 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
               <button
                 type="button"
                 className="px-3 py-2 rounded-md border bg-white text-sm hover:bg-gray-50 cursor-pointer"
+                disabled={isSaving}
                 onClick={onClose}
               >
                 Cancel
@@ -337,8 +360,9 @@ const CustomCourseModal: React.FC<CustomCourseModalProps> = ({
                 type="button"
                 className="px-3 py-2 rounded-md bg-brand-blue text-white text-sm font-medium hover:bg-blue-700 cursor-pointer"
                 onClick={handleSubmit}
+                disabled={isSaving}
               >
-                Save custom course
+                {isSaving ? "Saving…" : "Save custom course"}
               </button>
             </div>
           </>

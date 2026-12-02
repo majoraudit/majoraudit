@@ -26,6 +26,7 @@ class UserWorksheetClass(models.Model):
         Course, null=True, blank=True, on_delete=models.CASCADE)
     course_instance = models.ForeignKey(
         CourseInstance, null=True, blank=True, on_delete=models.CASCADE)
+    custom_course = models.JSONField(null=True, blank=True)
     creditdf = models.BooleanField(default=False)
     grade = models.CharField(max_length=8, null=True, blank=True)
     grading_mode = models.CharField(max_length=24, blank=True, default="letter")
@@ -35,18 +36,22 @@ class UserWorksheetClass(models.Model):
     year_of_study_override = models.PositiveSmallIntegerField(null=True, blank=True)
 
     def clean(self):
-        if bool(self.course) == bool(self.course_instance):
+        if sum(value is not None for value in (
+            self.course_id, self.course_instance_id, self.custom_course
+        )) != 1:
             raise ValidationError(
-                "Provide either 'course' or 'course_instance', not both."
+                "Provide exactly one of 'course', 'course_instance', or 'custom_course'."
             )
 
     class Meta:
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(course__isnull=False, course_instance__isnull=True) |
+                    models.Q(course__isnull=False, course_instance__isnull=True, custom_course__isnull=True) |
                     models.Q(course__isnull=True,
-                             course_instance__isnull=False)
+                             course_instance__isnull=False, custom_course__isnull=True) |
+                    models.Q(course__isnull=True, course_instance__isnull=True,
+                             custom_course__isnull=False)
                 ),
                 name="usercourse_exactly_one_fk"
             )

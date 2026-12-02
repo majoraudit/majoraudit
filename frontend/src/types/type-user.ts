@@ -1,8 +1,10 @@
 
 import type { MajorProgress } from "./type-program";
 import type { WorksheetMajor } from "@/api/worksheetMajors";
+import type { CustomCourseData } from "@/api/courses";
 
 export interface Course {
+  customCourse?: CustomCourseData;
   id?: string | number;
   codes: string[]; 		// ["FREN 403", "HUMS 409"]
   title: string; 			// "Proust Interpretations: Reading <i>Remembrance of Things Past</i>"

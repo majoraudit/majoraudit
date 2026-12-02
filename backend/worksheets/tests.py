@@ -432,6 +432,129 @@ class ClassPermissionTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
 
+class CustomCourseTests(APITestCase):
+    def setUp(self):
+        ClassPermissionTests.setUp(self)
+        self.client.force_login(self.user1)
+        self.url = reverse('semester-class-list', kwargs={
+            'worksheet_pk': self.user1_worksheet.pk,
+            'semester_pk': self.user1_semester.pk,
+        })
+        self.custom = {
+            'title': 'Independent Study', 'code': '',
+            'credits': 1.5, 'distribution': 'Hu',
+        }
+
+    def test_custom_course_persists_in_nested_worksheet_and_can_be_deleted(self):
+        response = self.client.post(self.url, {'custom_course': self.custom},
+                                    format='json', secure=True)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['custom_course'], self.custom)
+        self.assertIsNone(response.data['course'])
+        worksheet = self.client.get(reverse('worksheet-detail', kwargs={
+            'pk': self.user1_worksheet.pk,
+        }), secure=True)
+        self.assertEqual(worksheet.status_code, 200)
+        saved = worksheet.data['semesters'][0]['classes'][-1]
+        self.assertEqual(saved['custom_course'], self.custom)
+        response = self.client.delete(f"{self.url}{saved['id']}/", secure=True)
+        self.assertEqual(response.status_code, 204)
+
+    def test_invalid_custom_course_is_rejected(self):
+        for field, value in [('title', ''), ('credits', 0), ('credits', 1.25),
+                             ('distribution', 'invalid'), ('code', 'X' * 25)]:
+            with self.subTest(field=field, value=value):
+                response = self.client.post(self.url, {
+                    'custom_course': {**self.custom, field: value},
+                }, format='json', secure=True)
+                self.assertEqual(response.status_code, 400, response.data)
+
+    def test_exactly_one_course_source_is_required(self):
+        for payload in [{}, {'course': self.course.external_id, 'custom_course': self.custom}]:
+            response = self.client.post(self.url, payload, format='json', secure=True)
+            self.assertEqual(response.status_code, 400, response.data)
+
+    def test_custom_course_cannot_be_created_in_another_users_worksheet(self):
+        url = reverse('semester-class-list', kwargs={
+            'worksheet_pk': self.user2_worksheet.pk,
+            'semester_pk': self.user2_semester.pk,
+        })
+        response = self.client.post(url, {'custom_course': self.custom},
+                                    format='json', secure=True)
+        self.assertEqual(response.status_code, 404)
+
+    def test_completed_custom_course_can_be_audited(self):
+        self.user1.class_year = 2027
+        self.user1.save(update_fields=['class_year'])
+        self.user1_semester.is_completed = True
+        self.user1_semester.save(update_fields=['is_completed'])
+        # The catalog fixture has no course codes; only audit the custom entry.
+        self.user1_class.delete()
+        response = self.client.post(self.url, {'custom_course': self.custom},
+                                    format='json', secure=True)
+        class_id = response.data['id']
+        selected = WorksheetMajor.objects.create(
+            worksheet=self.user1_worksheet, major_id='computer_science', program_id='ba',
+        )
+        response = self.client.post(reverse('ws-major-audit', args=[
+            self.user1_worksheet.pk, selected.pk,
+        ]), secure=True)
+        self.assertEqual(response.status_code, 200, response.data)
+        attempt = response.data['attempts'][0]
+        self.assertEqual(attempt['canonical_course_id'], f'CUSTOM{class_id}')
+        self.assertEqual(attempt['enrolled_under_code'], 'Independent Study*')
+        self.assertEqual(attempt['earned_credit_units'], 3)
+
+    def test_custom_course_code_reaches_the_engine_without_catalog_identity(self):
+        from unittest.mock import patch
+        from majors.audit import audit_ir
+        from mql_audit.predicates import EvaluationContext, evaluate_predicate
+
+        self.user1.class_year = 2027
+        self.user1.save(update_fields=['class_year'])
+        self.user1_semester.is_completed = True
+        self.user1_semester.save(update_fields=['is_completed'])
+        self.user1_class.delete()
+        self.custom.update(code='ENGL 5555', distribution='WR')
+        first = UserWorksheetClass.objects.create(
+            worksheet_semester=self.user1_semester, custom_course=self.custom,
+        )
+        second = UserWorksheetClass.objects.create(
+            worksheet_semester=self.user1_semester, custom_course=self.custom,
+        )
+        selected = WorksheetMajor.objects.create(
+            worksheet=self.user1_worksheet, major_id='general_degree', program_id='general_degree',
+        )
+        with patch('majors.audit.audit_ir', wraps=audit_ir) as engine:
+            response = self.client.post(reverse('ws-major-audit', args=[
+                self.user1_worksheet.pk, selected.pk,
+            ]), secure=True)
+        self.assertEqual(response.status_code, 200, response.data)
+        catalog, transcript = engine.call_args.args[2:4]
+        custom_courses = [course for course in catalog['courses'] if course['subject'] == 'CUSTOM']
+        self.assertEqual(len(custom_courses), 2)
+        self.assertEqual({course['canonical_course_id'] for course in custom_courses},
+                         {f'CUSTOM{first.pk}', f'CUSTOM{second.pk}'})
+        for course in custom_courses:
+            self.assertEqual(course['code'], 'ENGL 5555*')
+            self.assertEqual(course['codes'], ['ENGL 5555*'])
+            self.assertEqual(course['distributions'], ['WR'])
+        for attempt in transcript['attempts']:
+            self.assertEqual(attempt['enrolled_under_code'], 'ENGL 5555*')
+            self.assertNotEqual(attempt['canonical_course_id'], 'ENGL5555')
+        context = EvaluationContext(custom_courses[0], transcript['attempts'][0], {})
+        self.assertTrue(evaluate_predicate({
+            'kind': 'COMPARE', 'operator': 'CONTAINS', 'value': 'WR',
+            'field': {'target': 'CATALOG_COURSE', 'field': 'distributionals', 'type': 'STRING_SET'},
+        }, context, {}))
+        for mode in ['CANONICAL', 'ENROLLED_AS', 'ANY_CROSSLISTING']:
+            self.assertFalse(evaluate_predicate({
+                'kind': 'COMPARE', 'operator': 'EQ', 'value': 'ENGL5555',
+                'field': {'target': 'CATALOG_COURSE', 'field': 'code',
+                          'type': 'COURSE_CODE', 'course_code_match': mode},
+            }, context, {}))
+
+
 class WorksheetMajorPermissionTests(APITestCase):
     """Test permissions for WorksheetMajor endpoints."""
 

@@ -7,7 +7,7 @@ import { useAuth } from "../contexts/AuthContext";
 import Loading from "@/pages/Loading/Loading";
 
 import { useUser } from "./UserContext";
-import { type StudentCourse } from "@/types/type-user";
+import { type Course, type StudentCourse } from "@/types/type-user";
 
 import { apiFetchMajorTemplatesList } from "@/api/majors";
 import { apiUrl } from "@/constants";
@@ -102,7 +102,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           if (raw === undefined) return s; // already hydrated, skip
 
           const studentCourses = raw.flatMap((c: any): StudentCourse[] => {
-            const fullCourse = c.course_instance != null
+            const fullCourse: Course | undefined = c.custom_course
+              ? {
+                  id: `custom-${c.id}`,
+                  customCourse: c.custom_course,
+                  title: c.custom_course.title,
+                  codes: [c.custom_course.code || "CUSTOM"],
+                  credit: c.custom_course.credits,
+                  dist: [c.custom_course.distribution],
+                }
+              : c.course_instance != null
               ? appData.course_database.getCourseByInstance(Number(c.course_instance))
               : appData.course_database.getCourse(Number(c.course));
             if (!fullCourse) return [];

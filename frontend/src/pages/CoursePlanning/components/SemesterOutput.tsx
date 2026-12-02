@@ -110,10 +110,12 @@ function SemesterOutput({
           return;
         }
 
-        void appData?.course_database.getCourseForTerm(
-          Number(item.selectedCourse.id),
-          semester.season,
-        ).then((destinationCourse) => {
+        void (item.selectedCourse.customCourse
+          ? Promise.resolve(item.selectedCourse)
+          : appData?.course_database.getCourseForTerm(
+              Number(item.selectedCourse.id),
+              semester.season,
+            ))?.then((destinationCourse) => {
           if (!destinationCourse) {
             return;
           }
