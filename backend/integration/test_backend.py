@@ -242,12 +242,24 @@ class BackendIntegrationTests(unittest.TestCase):
         check('GET', sem)
         check('PUT', sem, json={'year': 2026, 'season': 'SP', 'title': 'Spring'})
         check('PATCH', sem, json={'is_completed': True})
-        entry = check('POST', sem + 'classes/', 201, json={'course': 123}).json()
+        entry = check('POST', sem + 'classes/', 201, json={'course': 123, 'custom_course': None}).json()
+        self.assertIsNone(entry['custom_course'])
         course = sem + f'classes/{entry["id"]}/'
         check('GET', sem + 'classes/')
         check('GET', course)
         check('PUT', course, json={'course': None, 'course_instance': 456, 'creditdf': True})
         check('PATCH', course, json={'creditdf': False})
+        custom_data = {
+            'title': 'Independent Study', 'code': '', 'credits': 1.5, 'distribution': 'Hu',
+        }
+        custom = check('POST', sem + 'classes/', 201, json={'custom_course': custom_data}).json()
+        self.assertEqual(custom['custom_course'], custom_data)
+        custom_path = sem + f'classes/{custom["id"]}/'
+        check('GET', custom_path)
+        check('GET', sem)
+        check('GET', ws)
+        check('PATCH', custom_path, json={'custom_course': {**custom_data, 'credits': 2}})
+        check('DELETE', custom_path, 204)
         major = check('POST', ws + 'majors/', 201, json={'major_id': 'computer_science', 'program_id': 'ba'}).json()
         major_path = ws + f'majors/{major["id"]}/'
         check('GET', ws + 'majors/')

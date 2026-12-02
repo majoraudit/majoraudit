@@ -1,6 +1,7 @@
 import math
 
 from rest_framework import serializers
+from drf_spectacular.extensions import OpenApiSerializerFieldExtension
 from .models import UserWorksheet, UserWorksheetSemester, UserWorksheetClass
 from courses.models import Course, CourseInstance, Distributionals
 
@@ -15,6 +16,14 @@ class CustomCourseSerializer(serializers.Serializer):
         if not math.isfinite(value) or not (value * 2).is_integer():
             raise serializers.ValidationError("Credits must be in increments of 0.5.")
         return value
+
+
+class CustomCourseSchema(OpenApiSerializerFieldExtension):
+    target_class = CustomCourseSerializer
+
+    def map_serializer_field(self, auto_schema, direction):
+        # OpenAPI 3.0 needs nullable on the object itself, not around an allOf reference.
+        return auto_schema.resolve_serializer(self.target, direction).schema
 
 
 class UserWorksheetClassSerializer(serializers.ModelSerializer):
