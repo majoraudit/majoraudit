@@ -21,8 +21,8 @@ def csrf_token(request):
 class ProfileView(generics.RetrieveUpdateAPIView):
     """
     GET   /api/auth/profile/ → return the current user's profile
-    PATCH /api/auth/profile/ → update editable fields (class_year,
-                               intended_language_code, language_requirement)
+    PATCH /api/auth/profile/ → update editable fields (first_name, last_name,
+                               class_year, intended_language_code, language_requirement)
     """
     serializer_class = ProfileSerializer
     permission_classes = [permissions.IsAuthenticated]

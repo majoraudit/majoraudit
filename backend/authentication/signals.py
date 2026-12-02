@@ -31,8 +31,9 @@ def update_user_from_yalies(sender, **kwargs):
             return
 
         profile = data[0]
-        user.first_name = profile.get('first_name') or ''
-        user.last_name = profile.get('last_name') or ''
+        # Directory enrichment must preserve names chosen by the user.
+        user.first_name = user.first_name or profile.get('first_name') or ''
+        user.last_name = user.last_name or profile.get('last_name') or ''
         user.email = profile.get('email') or ''
         user.save(update_fields=['first_name', 'last_name', 'email'])
 
