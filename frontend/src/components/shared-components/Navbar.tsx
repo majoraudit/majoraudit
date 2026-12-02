@@ -26,9 +26,8 @@ function Navbar() {
   const { userData } = useUser();
 
   const initials = userData
-    ? `${userData.first_name?.[0] ?? ""}${userData.last_name?.[0] ?? ""}`.toUpperCase() ||
-      "?"
-    : "?";
+    ? `${userData.first_name?.[0] ?? ""}${userData.last_name?.[0] ?? ""}`.toUpperCase()
+    : "";
 
   const navigate = useNavigate();
 
@@ -79,8 +78,11 @@ function Navbar() {
           </Link>
 */}
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex bg-brand-blue p-3 rounded-full text-white w-10 h-10 items-center justify-center cursor-pointer">
-              {initials}
+            <DropdownMenuTrigger
+              aria-label="Account menu"
+              className="flex bg-brand-blue p-3 rounded-full text-white w-10 h-10 items-center justify-center cursor-pointer"
+            >
+              {initials || <User size={20} />}
             </DropdownMenuTrigger>
 
             <DropdownMenuContent className="w-48" align="end" sideOffset={10}>
