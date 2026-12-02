@@ -45,6 +45,7 @@ function Profile() {
 
       setUserData({
         ...userData,
+        avatarUrl: updated.avatar_url,
         classYear:
           updated.class_year != null ? String(updated.class_year) : undefined,
         intendedLanguageCode: updated.intended_language_code || undefined,
@@ -69,6 +70,14 @@ function Profile() {
       <p className="text-slate-600 mb-6 text-sm">
         Change your details below.
       </p>
+      <a
+        href={`https://www.yalemoji.com/${userData.avatarUrl ? "editor" : "create"}?ref=majoraudit`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mb-6 inline-block text-sm font-medium text-brand-blue underline underline-offset-4"
+      >
+        {userData.avatarUrl ? "Edit your Yalemoji" : "Create your Yalemoji"}
+      </a>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-sm font-medium text-slate-600 mb-1">

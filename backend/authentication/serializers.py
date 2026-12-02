@@ -15,6 +15,10 @@ class ProfileSerializer(serializers.ModelSerializer):
     avatar_url = serializers.SerializerMethodField()
 
     def get_avatar_url(self, user) -> str | None:
+        # shortcut: preview a sample avatar in development until an API key is available.
+        if settings.DEBUG:
+            return 'https://www.yalemoji.com/assets/default-avatar.png?v=2'
+
         if not settings.YALEMOJI_API_KEY:
             return None
 
@@ -33,7 +37,7 @@ class ProfileSerializer(serializers.ModelSerializer):
                 raise ValueError('Avatar URL must use HTTPS')
             return url
         except (requests.RequestException, ValueError, AttributeError, serializers.ValidationError):
-            logger.warning('Yalemoji avatar lookup failed; using the default avatar')
+            logger.warning('Yalemoji avatar lookup failed; using initials')
             return None
 
     class Meta:

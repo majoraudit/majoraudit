@@ -40,7 +40,11 @@ The header displays the signed-in user's [Yalemoji](https://github.com/yav-fi/ya
 PNG. Set `YALEMOJI_API_KEY` in the backend environment to the app's Yalemoji API
 key, then recreate the backend container after changing it. Lookups use the CAS
 NetID and run only on the server. Missing avatars, an unset key, or lookup failures
-use Yalemoji's public default PNG; image loading failures also fall back to it.
+use initials; image loading failures also fall back to initials. The profile page
+links to edit an existing Yalemoji or create one when no avatar is available.
+For now, `DJANGO_DEBUG=True` returns a sample Yalemoji PNG without an API lookup
+to preview the avatar and Edit link. Production continues to use real lookups
+and initials when no avatar is available.
 
 Open <https://localhost:5173>. The frontend uses HTTPS because Yale NetID/CAS
 authentication requires a secure redirect target. The container creates a

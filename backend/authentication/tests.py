@@ -114,7 +114,19 @@ class ProfileTests(APITestCase):
         }
         self.assertEqual(set(response.data.keys()), expected_fields)
 
-    @override_settings(YALEMOJI_API_KEY='')
+    @override_settings(DEBUG=True, YALEMOJI_API_KEY='')
+    @patch('authentication.serializers.requests.get')
+    def test_development_returns_mock_avatar_without_lookup(self, get):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(self.url, secure=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data['avatar_url'],
+            'https://www.yalemoji.com/assets/default-avatar.png?v=2',
+        )
+        get.assert_not_called()
+
+    @override_settings(DEBUG=False, YALEMOJI_API_KEY='')
     @patch('authentication.serializers.requests.get')
     def test_avatar_without_api_key_skips_lookup(self, get):
         self.client.force_authenticate(user=self.user)
