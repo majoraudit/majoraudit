@@ -98,3 +98,22 @@ class CustomCourse(models.Model):
 
     def __str__(self):
         return f"Custom - {self.course.title} {self.department} {self.number} {self.season} {self.year}"
+
+
+class CatalogVersion(models.Model):
+    """Singleton counter bumped whenever course data is re-imported.
+
+    Audit caching keys on this value so a course import invalidates every
+    cached solver run without having to hash the whole course table.
+    """
+    version = models.PositiveIntegerField(default=0)
+
+    @classmethod
+    def current(cls) -> int:
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj.version
+
+    @classmethod
+    def bump(cls) -> None:
+        cls.objects.get_or_create(pk=1)
+        cls.objects.filter(pk=1).update(version=models.F("version") + 1)

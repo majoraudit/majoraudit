@@ -1,7 +1,7 @@
 import requests
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from courses.models import Course, CourseCode, CourseProfessor, CourseInstance, CourseDistribution, CourseTag, Seasons
+from courses.models import CatalogVersion, Course, CourseCode, CourseProfessor, CourseInstance, CourseDistribution, CourseTag, Seasons
 
 API_URL = "https://api.coursetable.com/api/catalog/public/"
 
@@ -144,4 +144,6 @@ class Command(BaseCommand):
             course_instance.course_codes.set(course_codes)
             course_instance.course_professors.set(course_professors)
 
+        # Invalidate cached audit runs that were solved against the old catalog.
+        CatalogVersion.bump()
         self.stdout.write(self.style.SUCCESS("Success!"))

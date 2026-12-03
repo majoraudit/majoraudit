@@ -77,7 +77,7 @@ class WorksheetMajorAuditView(generics.GenericAPIView):
         selected = get_object_or_404(WorksheetMajor.objects.select_related("worksheet__user").prefetch_related("attempt_approvals"), pk=pk, worksheet_id=worksheet_pk, worksheet__user=request.user)
         try:
             asset = catalog.program(selected.catalog_year, selected.major_id, selected.program_id)
-            result, attempts = run_audit(selected, asset)
+            result, attempts, cached = run_audit(selected, asset, catalog.revision)
         except AuditDataConflict as exc:
             return error("audit_data_conflict", str(exc), status.HTTP_409_CONFLICT)
         except SolveTimeoutError as exc:
@@ -93,6 +93,7 @@ class WorksheetMajorAuditView(generics.GenericAPIView):
             "program": {"major_id": selected.major_id, "program_id": selected.program_id, "semantic_program_id": asset.semantic_program_id, "schema_version": asset.ir["schema_version"], "requirements": asset.ir["requirements"]},
             "attempts": attempts,
             "audit": result,
+            "cached": cached,
         })
 
 

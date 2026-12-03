@@ -304,7 +304,8 @@ function Programs() {
       );
       if (!selected || !activeWorksheetId) return;
       setIsLoadingAudit(true);
-      setAuditResult(null);
+      // Keep the previous result on screen until the new one arrives, so
+      // cached (instant) audits don't flash an empty state.
       try {
         const result = await apiRunAudit(Number(activeWorksheetId), selected.id);
         setAuditResult(result);

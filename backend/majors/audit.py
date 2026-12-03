@@ -1,15 +1,34 @@
 from __future__ import annotations
 
 from decimal import Decimal
+import hashlib
+from importlib.metadata import PackageNotFoundError, version as package_version
+import json
 import re
 
 from django.conf import settings
 from mql_audit import AuditOptions, audit_ir
 
-from courses.models import Course
+from courses.models import CatalogVersion, Course
 from worksheets.models import WorksheetMajor
 
 from .catalog import ProgramAsset
+from .models import AuditRun
+
+
+# How many cached solver runs to keep per user (issue #126).
+AUDIT_RUNS_PER_USER = 5
+
+def _installed_version(name: str) -> str:
+    try:
+        return package_version(name)
+    except PackageNotFoundError:  # pragma: no cover - only in unusual installs
+        return "unknown"
+
+
+# mql_audit (the solver) is installed from the mql-audit repo; pylibmql compiles
+# the requirement IR. Either upgrading can change audit results.
+SOLVER_VERSION = f"mql-audit={_installed_version('mql-audit')};pylibmql={_installed_version('pylibmql')}"
 
 
 class AuditDataConflict(ValueError):
@@ -86,6 +105,17 @@ def build_catalog() -> tuple[dict, dict[int, list[str]]]:
     return {"schema_version": "0.2.0", "credit_scale": 2, "courses": records}, codes_by_course
 
 
+_catalog_memo: dict = {"version": None, "value": None}
+
+
+def get_catalog(catalog_version: int) -> tuple[dict, dict[int, list[str]]]:
+    """Return build_catalog(), rebuilding only when the course data version changes."""
+    if _catalog_memo["version"] != catalog_version:
+        _catalog_memo["value"] = build_catalog()
+        _catalog_memo["version"] = catalog_version
+    return _catalog_memo["value"]
+
+
 def _year_of_study(selected: WorksheetMajor, worksheet_class) -> int:
     if worksheet_class.year_of_study_override:
         return worksheet_class.year_of_study_override
@@ -153,6 +183,8 @@ def build_transcript(selected: WorksheetMajor, codes_by_course: dict[int, list[s
                 "enrolled_under_code": _custom_course_code(custom) if custom else enrolled,
                 "approved_for": approvals.get(item.pk, []),
             })
+    # The queryset above is unordered; sort so the audit fingerprint is stable.
+    attempts.sort(key=lambda attempt: (attempt["term"], int(attempt["attempt_id"])))
     return {"schema_version": "0.2.0", "credit_scale": 2, "attempts": attempts}
 
 
@@ -185,18 +217,17 @@ def build_profile(selected: WorksheetMajor, asset: ProgramAsset) -> dict:
     }
 
 
-def run_audit(selected: WorksheetMajor, asset: ProgramAsset) -> tuple[dict, list[dict]]:
-    catalog_document, codes = build_catalog()
-    for item in selected.worksheet.userworksheetsemester_set.filter(
+def _custom_catalog_entries(selected: WorksheetMajor) -> list[dict]:
+    """Catalog records for the user's completed custom courses."""
+    entries = []
+    for class_id, custom in selected.worksheet.userworksheetsemester_set.filter(
         is_completed=True
     ).values_list('userworksheetclass__id', 'userworksheetclass__custom_course'):
-        class_id, custom = item
         if custom is None:
             continue
         # Custom entries have their own identity; a typed code cannot impersonate a catalog course.
-        canonical_id = f"CUSTOM{class_id}"
-        catalog_document['courses'].append({
-            'canonical_course_id': canonical_id,
+        entries.append({
+            'canonical_course_id': f"CUSTOM{class_id}",
             'subject': 'CUSTOM',
             'number': class_id,
             'code': _custom_course_code(custom),
@@ -207,8 +238,60 @@ def run_audit(selected: WorksheetMajor, asset: ProgramAsset) -> tuple[dict, list
             'format': 'lecture',
             'language': None,
         })
+    entries.sort(key=lambda entry: entry['number'])
+    return entries
+
+
+def audit_fingerprint(
+    asset: ProgramAsset, majors_revision: str, catalog_version: int,
+    custom_courses: list[dict], transcript: dict, profile: dict,
+) -> str:
+    """SHA-256 over everything the solver's output depends on.
+
+    The solver runs deterministically (single worker, fixed seed), so equal
+    fingerprints imply equal results.
+    """
+    payload = {
+        "majors_revision": majors_revision,
+        "program": [asset.catalog_year, asset.major_id, asset.program_id],
+        "catalog_version": catalog_version,
+        "custom_courses": custom_courses,
+        "transcript": transcript,
+        "profile": profile,
+        "solver_version": SOLVER_VERSION,
+        "max_time_seconds": settings.MQL_AUDIT_MAX_TIME_SECONDS,
+    }
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _prune_audit_runs(user) -> None:
+    stale = list(
+        AuditRun.objects.filter(user=user).values_list("pk", flat=True)[AUDIT_RUNS_PER_USER:]
+    )
+    if stale:
+        AuditRun.objects.filter(pk__in=stale).delete()
+
+
+def run_audit(
+    selected: WorksheetMajor, asset: ProgramAsset, majors_revision: str,
+) -> tuple[dict, list[dict], bool]:
+    """Run (or reuse) an audit. Returns (result, attempts, cached)."""
+    catalog_version = CatalogVersion.current()
+    shared_catalog, codes = get_catalog(catalog_version)
+    custom_courses = _custom_catalog_entries(selected)
+    # The shared catalog is memoized across requests and users: never mutate it.
+    catalog_document = {**shared_catalog, "courses": [*shared_catalog["courses"], *custom_courses]}
     transcript = build_transcript(selected, codes)
     profile = build_profile(selected, asset)
+    fingerprint = audit_fingerprint(
+        asset, majors_revision, catalog_version, custom_courses, transcript, profile,
+    )
+
+    hit = AuditRun.objects.filter(worksheet_major=selected, fingerprint=fingerprint).first()
+    if hit is not None:
+        return hit.result, hit.attempts, True
+
     result = audit_ir(
         asset.ir, asset.institution, catalog_document, transcript, profile,
         options=AuditOptions(
@@ -221,5 +304,14 @@ def run_audit(selected: WorksheetMajor, asset: ProgramAsset) -> tuple[dict, list
         # keep it out of this request explicitly rather than relying on the
         # library default.
         include_candidate_usefulness=False,
+    ).to_dict()
+
+    # Only successful solves reach this point; solver errors propagate above
+    # and are never cached.
+    user = selected.worksheet.user
+    AuditRun.objects.create(
+        user=user, worksheet_major=selected, fingerprint=fingerprint,
+        result=result, attempts=transcript["attempts"],
     )
-    return result.to_dict(), transcript["attempts"]
+    _prune_audit_runs(user)
+    return result, transcript["attempts"], False
