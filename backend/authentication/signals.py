@@ -19,7 +19,7 @@ def update_user_from_yalies(sender, **kwargs):
 
     try:
         headers = {"Authorization": f"Bearer {settings.YALIES_API_KEY}"}
-        body = {"query": user.username}
+        body = {"filters": {"netid": user.username}}
         request = requests.post(
             f"{settings.YALIES_URL}people", headers=headers, json=body, timeout=10)
 
