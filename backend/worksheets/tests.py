@@ -167,6 +167,50 @@ class SemesterPermissionTests(APITestCase):
             ).exists()
         )
 
+    def test_duplicate_semester_in_same_worksheet_is_rejected(self):
+        self.client.force_login(user=self.user1)
+        url = reverse('semester-list', kwargs={'worksheet_pk': self.user1_worksheet.pk})
+        response = self.client.post(url, {'year': 2024, 'season': 'FA'}, secure=True)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            "already exists in this worksheet",
+            response.data['non_field_errors'][0],
+        )
+        self.assertEqual(
+            UserWorksheetSemester.objects.filter(
+                worksheet=self.user1_worksheet, year=2024, season='FA'
+            ).count(),
+            1,
+        )
+
+    def test_same_semester_allowed_in_different_worksheet(self):
+        other_worksheet = UserWorksheet.objects.create(
+            user=self.user1, name='User1 Second Worksheet'
+        )
+        self.client.force_login(user=self.user1)
+        url = reverse('semester-list', kwargs={'worksheet_pk': other_worksheet.pk})
+        response = self.client.post(url, {'year': 2024, 'season': 'FA'}, secure=True)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_update_semester_into_duplicate_is_rejected(self):
+        UserWorksheetSemester.objects.create(
+            worksheet=self.user1_worksheet, year=2025, season='SP'
+        )
+        self.client.force_login(user=self.user1)
+        url = reverse('semester-detail', kwargs={
+            'worksheet_pk': self.user1_worksheet.pk, 'pk': self.user1_semester.pk
+        })
+        response = self.client.patch(url, {'year': 2025, 'season': 'SP'}, secure=True)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_update_semester_keeping_same_term_is_allowed(self):
+        self.client.force_login(user=self.user1)
+        url = reverse('semester-detail', kwargs={
+            'worksheet_pk': self.user1_worksheet.pk, 'pk': self.user1_semester.pk
+        })
+        response = self.client.patch(url, {'title': 'Renamed'}, secure=True)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
     def test_user_cannot_create_semester_in_other_users_worksheet(self):
         self.client.force_login(user=self.user1)
         url = reverse('semester-list', kwargs={'worksheet_pk': self.user2_worksheet.pk})
