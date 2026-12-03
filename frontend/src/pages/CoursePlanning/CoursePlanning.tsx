@@ -8,6 +8,8 @@ import CourseOutput from "./components/CourseOutput";
 import SemesterOutput from "./components/SemesterOutput";
 
 import { useApp } from "@/contexts/AppContext";
+import { useUser } from "@/contexts/UserContext";
+import { adjacentSemester, emptySemester, missingPlanSemesters } from "./semesterTimeline";
 
 import { useWorksheetManager } from "@/hooks/useWorksheetManager";
 import { useWorksheetActions } from "@/hooks/useWorksheetActions";
@@ -47,6 +49,7 @@ interface CourseDragItem {
 
 function CoursePlanning() {
   const { appData } = useApp();
+  const { userData } = useUser();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -63,6 +66,11 @@ function CoursePlanning() {
   const [isCustomCourseModalOpen, setIsCustomCourseModalOpen] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [isAddSemesterOpen, setIsAddSemesterOpen] = useState(false);
+  const [isSavingSemester, setIsSavingSemester] = useState(false);
+  const [semesterError, setSemesterError] = useState("");
+  const [initializationAttempt, setInitializationAttempt] = useState(0);
+  const initializedWorksheets = useRef(new Set<string>());
+  const semesterSaveInProgress = useRef(false);
 
   const {
     worksheets,
@@ -101,6 +109,29 @@ function CoursePlanning() {
   } = useWorksheetManager();
 
   const { addSemester, addCourse, removeCourse } = useWorksheetActions();
+  const semestersSorted = [...activeSemesters].sort((a, b) => a.season - b.season);
+
+  useEffect(() => {
+    if (!activeWorksheetId || !activeWorksheet || semesterSaveInProgress.current ||
+      initializedWorksheets.current.has(activeWorksheetId)) return;
+    initializedWorksheets.current.add(activeWorksheetId);
+    const missing = missingPlanSemesters(activeSemesters, userData?.classYear);
+    if (missing.length === 0) return;
+
+    semesterSaveInProgress.current = true;
+    setIsSavingSemester(true);
+    setSemesterError("");
+    void Promise.allSettled(missing.map((semester) => addSemester(semester))).then((results) => {
+      if (results.some((result) => result.status === "rejected" || !result.value.ok)) {
+        // Retry only missing terms; successful saves are already in the worksheet.
+        setSemesterError("Some semesters could not be saved. Please retry.");
+      }
+    }).finally(() => {
+      semesterSaveInProgress.current = false;
+      setIsSavingSemester(false);
+    });
+  }, [activeWorksheetId, activeWorksheet, activeSemesters, addSemester,
+    userData?.classYear, initializationAttempt, isSavingSemester]);
   const planSetupState = getPlanSetupState(activeWorksheet);
   const showAddCourseGuidance =
     planSetupState?.needsCourses === true &&
@@ -253,7 +284,28 @@ function CoursePlanning() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleInputSubmit = () => {
+  const saveSemester = async (semester: StudentSemester) => {
+    if (semesterSaveInProgress.current) return false;
+    semesterSaveInProgress.current = true;
+    setIsSavingSemester(true);
+    setSemesterError("");
+    try {
+      const result = await addSemester(semester);
+      if (!result.ok) {
+        setSemesterError(result.error ?? "Could not save semester.");
+        return false;
+      }
+      return true;
+    } catch {
+      setSemesterError("Could not save semester. Please try again.");
+      return false;
+    } finally {
+      semesterSaveInProgress.current = false;
+      setIsSavingSemester(false);
+    }
+  };
+
+  const handleInputSubmit = async () => {
     if (!(formData.term && formData.year && formData.title)) {
       return;
     }
@@ -277,10 +329,10 @@ function CoursePlanning() {
       isCompleted: false,
     };
 
-    const res = addSemester(newSemester);
-
-    // Clear form + error after success
-    setFormData({ term: "", year: "", title: "" });
+    if (await saveSemester(newSemester)) {
+      setFormData({ term: "", year: "", title: "" });
+      setIsAddSemesterOpen(false);
+    }
   };
 
   // term label helper
@@ -447,18 +499,7 @@ function CoursePlanning() {
                             align="end"
                             sideOffset={4}
                           >
-                            {[
-                              "2020",
-                              "2021",
-                              "2022",
-                              "2023",
-                              "2024",
-                              "2025",
-                              "2026",
-                              "2027",
-                              "2028",
-                              "2029",
-                            ].map((year) => (
+                            {Array.from({ length: 12 }, (_, i) => String(new Date().getFullYear() - 5 + i)).map((year) => (
                               <DropdownMenuItem
                                 key={year}
                                 className="text-sm cursor-pointer"
@@ -498,6 +539,7 @@ function CoursePlanning() {
                     <button
                       type="button"
                       onClick={handleInputSubmit}
+                      disabled={isSavingSemester || !activeWorksheetId}
                       className="mt-1 w-full px-3 py-2 rounded-md bg-brand-blue text-white text-sm font-medium hover:bg-blue-700 transition cursor-pointer"
                     >
                       Create semester
@@ -753,7 +795,35 @@ function CoursePlanning() {
 
         <hr className="border-gray-200 border-t-3" />
 
-        {activeSemesters.map((semester) => (
+        {semesterError && (
+          <div role="alert" className="mx-6 mt-4 text-sm text-red-700">
+            {semesterError}{" "}
+            <button
+              type="button"
+              disabled={isSavingSemester}
+              className="underline cursor-pointer disabled:opacity-50"
+              onClick={() => {
+                if (activeWorksheetId) initializedWorksheets.current.delete(activeWorksheetId);
+                setInitializationAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Retry loading plan
+            </button>
+          </div>
+        )}
+        {isSavingSemester && <p role="status" className="mx-6 mt-4 text-sm text-gray-600">Saving semesters…</p>}
+
+        <button
+          type="button"
+          disabled={isSavingSemester || !activeWorksheetId || semestersSorted.length === 0}
+          onClick={() => saveSemester(emptySemester(adjacentSemester(semestersSorted[0].season, -1)))}
+          className="mx-6 mt-6 flex w-[calc(100%-3rem)] items-center justify-center gap-2 rounded-lg border-2 border-dashed border-blue-300 bg-blue-50 p-3 font-medium text-brand-blue hover:bg-blue-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <span aria-hidden="true">+</span> Insert semester before
+          {semestersSorted.length > 0 && <span className="text-sm">({emptySemester(adjacentSemester(semestersSorted[0].season, -1)).title})</span>}
+        </button>
+
+        {semestersSorted.map((semester) => (
           <SemesterOutput
             key={semester.id}
             semester={semester}
@@ -761,6 +831,15 @@ function CoursePlanning() {
             onCourseClick={openCourseDetailsModal}
           />
         ))}
+        <button
+          type="button"
+          disabled={isSavingSemester || !activeWorksheetId || semestersSorted.length === 0}
+          onClick={() => saveSemester(emptySemester(adjacentSemester(semestersSorted[semestersSorted.length - 1].season, 1)))}
+          className="mx-6 mb-6 flex w-[calc(100%-3rem)] items-center justify-center gap-2 rounded-lg border-2 border-dashed border-blue-300 bg-blue-50 p-3 font-medium text-brand-blue hover:bg-blue-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <span aria-hidden="true">+</span> Insert semester after
+          {semestersSorted.length > 0 && <span className="text-sm">({emptySemester(adjacentSemester(semestersSorted[semestersSorted.length - 1].season, 1)).title})</span>}
+        </button>
       </div>
 
       <CustomCourseModal

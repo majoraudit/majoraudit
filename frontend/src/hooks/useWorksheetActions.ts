@@ -11,7 +11,7 @@ import {
 } from "@/api/worksheetMajors";
 
 
-import type { Course, StudentCourse, StudentSemester } from "@/types/type-user";
+import type { Course, StudentCourse, StudentSemester, Worksheet } from "@/types/type-user";
 
 /**
  * Hook that mutates the active worksheet inside userData.
@@ -36,22 +36,19 @@ export function useWorksheetActions() {
   }
 
   const updateActiveWorksheet = useCallback(
-    (updater: (ws: any) => any) => {
-      if (!userData || !worksheet) return;
-
-      const updatedWorksheet = updater(worksheet);
-
-      setUserData({
-        ...userData,
+    (updater: (ws: Worksheet) => Worksheet) => {
+      if (!activeWorksheetId) return;
+      setUserData((prev) => prev ? ({
+        ...prev,
         FYP: {
-          ...userData.FYP,
-          worksheets: (userData.FYP.worksheets ?? []).map((w) =>
-            w.id === worksheet.id ? updatedWorksheet : w
+          ...prev.FYP,
+          worksheets: prev.FYP.worksheets.map((w) =>
+            w.id === activeWorksheetId ? updater(w) : w
           ),
         },
-      });
+      }) : prev);
     },
-    [userData, worksheet, setUserData]
+    [activeWorksheetId, setUserData]
   );
 
   const addSemester = useCallback(
