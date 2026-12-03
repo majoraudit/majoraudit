@@ -71,7 +71,20 @@ docker compose exec backend python manage.py bootstrap_admin YOUR_NETID
 
 To remove the persisted development database too, run `docker compose down -v`.
 
+## Course Planner
+
+The Course Planner fills missing fall/spring semesters when opened, preserving
+saved courses and summer terms. It uses the expected graduation year for an
+eight-semester base, or the earliest saved term/current academic year when no
+graduation year is set, and extends through the present. The academic year rolls
+over in June, matching onboarding. Deleting a baseline term removes it for the
+current visit; reopening the planner fills that gap again. The buttons above and
+below the plan save the adjacent spring/fall term; use Add Semester for summer
+or custom terms.
+
 ## Run all unit tests
+
+Run frontend regression tests with `cd frontend` followed by `node --test tests/*`.
 
 From the repository root, with Docker running:
 
