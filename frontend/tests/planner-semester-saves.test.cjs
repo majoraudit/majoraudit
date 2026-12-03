@@ -155,3 +155,39 @@ test('retry after a partial failure saves only the missing semester', async () =
   assert.equal(seasons.length, calls);
   assert.equal(new Set(seasons).size, seasons.length);
 });
+
+test('duplicate fall, spring and summer selections show an inline explanation without saving', async () => {
+  for (const [term, suffix] of [['Fall', 3], ['Spring', 1], ['Summer', 2]]) {
+    const view = planner();
+    view.render();
+    await settled();
+    const year = new Date().getFullYear();
+    if (term === 'Summer') {
+      view.worksheet.studentSemesters.push({ id: 99, season: year * 100 + 2,
+        title: 'Summer', studentCourses: [], isCompleted: false });
+    }
+    const calendarYear = term === 'Spring' ? year + 1 : year;
+    const academicYear = calendarYear - (suffix === 3 ? 0 : 1);
+    const selectYear = (value) => view.render().find((node) =>
+      typeof node.props?.onSelect === 'function' && Array.isArray(node.props.children) &&
+      node.props.children[0] === String(value)).props.onSelect({ preventDefault() {} });
+    view.render().find((node) => node.props?.children === term &&
+      typeof node.props.onSelect === 'function').props.onSelect({ preventDefault() {} });
+    selectYear(academicYear);
+    const message = () => view.render().find((node) => node.props?.id === 'duplicate-semester-message');
+    assert.ok(message()); // Explains the conflict even before a label is entered.
+    assert.equal(message().props.role, 'alert');
+    assert.match(message().props.children, /already exists/);
+    view.render().find((node) => node.type === 'input' && node.props.name === 'title')
+      .props.onChange({ target: { name: 'title', value: 'My semester' } });
+    const calls = view.calls();
+    const create = view.render().find((node) => node.props?.children === 'Create semester');
+    assert.equal(create.props['aria-describedby'], 'duplicate-semester-message');
+    await create.props.onClick();
+    assert.equal(view.calls(), calls);
+    assert.equal(view.render().find((node) => node.type === 'input' && node.props.name === 'title').props.value,
+      'My semester');
+    selectYear(year + 6);
+    assert.equal(message(), undefined);
+  }
+});

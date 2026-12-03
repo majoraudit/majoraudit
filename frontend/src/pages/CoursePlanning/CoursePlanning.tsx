@@ -305,18 +305,16 @@ function CoursePlanning() {
     }
   };
 
+  const semesterCalendarYear = Number(formData.year) + (formData.term === "03" ? 0 : 1);
+  const semesterSeason = semesterCalendarYear * 100 + Number(formData.term);
+  const duplicateSemester = Boolean(formData.term && formData.year) &&
+    activeSemesters.some((semester) => semester.season === semesterSeason);
+
   const handleInputSubmit = async () => {
     if (!(formData.term && formData.year && formData.title)) {
       return;
     }
 
-    let year = Number(formData.year);
-    if (Number(formData.term) === 2 || Number(formData.term) === 1) year += 1;
-
-    const season = Number(`${year}${formData.term}`);
-
-    // Check for duplicate semester (same year + term) on this worksheet
-    const duplicateSemester = activeSemesters.some((s) => s.season === season);
     if (duplicateSemester) {
       return;
     }
@@ -324,7 +322,7 @@ function CoursePlanning() {
     const newSemester: StudentSemester = {
       id: 0,
       title: formData.title,
-      season,
+      season: semesterSeason,
       studentCourses: [],
       isCompleted: false,
     };
@@ -536,10 +534,17 @@ function CoursePlanning() {
                       />
                     </div>
 
+                    {duplicateSemester && (
+                      <p id="duplicate-semester-message" role="alert" className="text-sm text-red-700">
+                        A semester for this term and year already exists in this worksheet.
+                        Choose a different term or year.
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={handleInputSubmit}
                       disabled={isSavingSemester || !activeWorksheetId}
+                      aria-describedby={duplicateSemester ? "duplicate-semester-message" : undefined}
                       className="mt-1 w-full px-3 py-2 rounded-md bg-brand-blue text-white text-sm font-medium hover:bg-blue-700 transition cursor-pointer"
                     >
                       Create semester
