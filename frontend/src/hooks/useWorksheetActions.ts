@@ -13,6 +13,9 @@ import {
 
 import type { Course, StudentCourse, StudentSemester } from "@/types/type-user";
 
+export const DUPLICATE_SEMESTER_ERROR =
+  "A semester with this term and year already exists in this worksheet.";
+
 /**
  * Hook that mutates the active worksheet inside userData.
  * - No alerts: returns { ok, error } so UI can decide.
@@ -63,21 +66,28 @@ export function useWorksheetActions() {
         (s: StudentSemester) => s.season === newSemester.season
       );
       if (exists) {
-        return { ok: false, error: "A semester with this term/year already exists." };
+        return { ok: false, error: DUPLICATE_SEMESTER_ERROR };
       }
 
-
       // Create on the backend first to get the real ID
-      const created = await apiCreateSemester(parseInt(activeWorksheetId), {
-        year: Math.floor(newSemester.season / 100),
-        season:
-          newSemester.season % 100 === 1
-            ? "SP"
-            : newSemester.season % 100 === 2
-              ? "SU"
-              : "FA",
-        title: newSemester.title
-      });
+      let created;
+      try {
+        created = await apiCreateSemester(parseInt(activeWorksheetId), {
+          year: Math.floor(newSemester.season / 100),
+          season:
+            newSemester.season % 100 === 1
+              ? "SP"
+              : newSemester.season % 100 === 2
+                ? "SU"
+                : "FA",
+          title: newSemester.title
+        });
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Failed to create semester.",
+        };
+      }
 
       const semesterWithId: StudentSemester = { ...newSemester, id: created.id };
 
