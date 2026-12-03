@@ -4,7 +4,7 @@ import { useUser } from "@/contexts/UserContext";
 import { useWorksheetManager } from "@/hooks/useWorksheetManager";
 import { apiCreateSemester } from "@/api/semesters";
 import { apiAddWorksheetMajor } from "@/api/worksheetMajors";
-import { apiUpdateProfile } from "@/api/auth";
+import { apiUpdateProfile, type ProfileResponse } from "@/api/auth";
 
 import {
   CLASS_YEARS,
@@ -64,14 +64,18 @@ function Onboarding() {
     if (!userData) return;
 
     // 1. Save profile fields to backend (CustomUser).
+    let updated: ProfileResponse;
     try {
-      await apiUpdateProfile({
+      updated = await apiUpdateProfile({
+        first_name,
+        last_name,
         class_year: classYear ? parseInt(classYear) : null,
         intended_language_code: intendedLanguageCode || "",
         language_requirement: languageLevel,
       });
     } catch (err) {
       console.error("Failed to save profile during onboarding", err);
+      return;
     }
 
     // 2. Create the Main Worksheet — needed before we can attach majors.
@@ -118,8 +122,8 @@ function Onboarding() {
       if (!prev) return prev;
       return {
         ...prev,
-        first_name: first_name.trim() || prev.first_name,
-        last_name: last_name.trim() || prev.last_name,
+        first_name: updated.first_name,
+        last_name: updated.last_name,
         classYear: classYear || undefined,
         intendedLanguageCode: intendedLanguageCode || undefined,
         FYP: {

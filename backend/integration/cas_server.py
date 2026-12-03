@@ -64,7 +64,7 @@ class CASHandler(BaseHTTPRequestHandler):
             if self.headers.get('Authorization') != 'Bearer test-only-yalies-key':
                 self.reply(403)
                 return
-            username = json.loads(body)['query']
+            username = json.loads(body)['filters']['netid']
             self.reply(200, json.dumps([{
                 'first_name': username.title(), 'last_name': 'Test',
                 'email': f'{username}@yale.edu',

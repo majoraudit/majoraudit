@@ -50,6 +50,39 @@ class YaliesSignalTests(TestCase):
         self.assertEqual(self.user.last_name, 'Smith')
         self.assertEqual(self.user.email, 'alice@example.com')
 
+    @patch('authentication.signals.requests.post')
+    def test_enrichment_preserves_saved_names(self, post):
+        from authentication.signals import update_user_from_yalies
+
+        self.user.first_name = 'Chosen'
+        self.user.last_name = 'Name'
+        self.user.save()
+        for profile in (
+            {'first_name': 'Directory', 'last_name': 'Name'},
+            {'first_name': None, 'last_name': ''},
+            {},
+        ):
+            with self.subTest(profile=profile):
+                post.return_value.json.return_value = [profile]
+                update_user_from_yalies(sender=None, user=self.user)
+                self.user.refresh_from_db()
+                self.assertEqual(self.user.first_name, 'Chosen')
+                self.assertEqual(self.user.last_name, 'Name')
+
+    @patch('authentication.signals.requests.post')
+    def test_enrichment_fills_only_missing_names(self, post):
+        from authentication.signals import update_user_from_yalies
+
+        self.user.first_name = 'Chosen'
+        self.user.save()
+        post.return_value.json.return_value = [{
+            'first_name': 'Directory', 'last_name': 'Smith',
+        }]
+        update_user_from_yalies(sender=None, user=self.user)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Chosen')
+        self.assertEqual(self.user.last_name, 'Smith')
+
     @override_settings(YALIES_API_KEY='')
     @patch('authentication.signals.requests.post')
     def test_missing_configuration_skips_request(self, post):
@@ -138,14 +171,52 @@ class ProfileTests(APITestCase):
         self.client.force_login(user=self.user)
         response = self.client.patch(self.url, {
             'email': 'hacker@evil.com',
-            'first_name': 'Hacked',
-            'last_name': 'Name',
+            'id': 'anotheruser',
         }, format='json', secure=True)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, 'alice@example.com')
-        self.assertEqual(self.user.first_name, 'Alice')
+        self.assertEqual(self.user.username, 'testuser')
+
+    def test_names_can_be_saved_and_edited_across_sessions(self):
+        self.user.first_name = ''
+        self.user.last_name = ''
+        self.user.save()
+        for names in (
+            {'first_name': 'Alice', 'last_name': 'Smith'},
+            {'first_name': 'Updated', 'last_name': 'Surname'},
+        ):
+            with self.subTest(names=names):
+                self.client.force_login(self.user)
+                response = self.client.patch(self.url, names, format='json', secure=True)
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.user.refresh_from_db()
+                for field, value in names.items():
+                    self.assertEqual(response.data[field], value)
+                    self.assertEqual(getattr(self.user, field), value)
+                self.client.logout()
+                self.client.force_login(self.user)
+                response = self.client.get(self.url, secure=True)
+                for field, value in names.items():
+                    self.assertEqual(response.data[field], value)
+
+    def test_patch_one_name_preserves_the_other(self):
+        self.client.force_login(self.user)
+        response = self.client.patch(self.url, {'first_name': 'Updated'},
+                                     format='json', secure=True)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, 'Updated')
         self.assertEqual(self.user.last_name, 'Smith')
+
+    def test_names_cannot_exceed_model_length(self):
+        self.client.force_login(self.user)
+        for field in ('first_name', 'last_name'):
+            with self.subTest(field=field):
+                response = self.client.patch(self.url, {field: 'x' * 151},
+                                             format='json', secure=True)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn(field, response.data)
 
     def test_put_not_allowed(self):
         self.client.force_login(user=self.user)
