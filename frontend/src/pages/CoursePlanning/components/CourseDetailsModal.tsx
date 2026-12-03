@@ -184,13 +184,31 @@ function CourseDetailsModal({
         const query = new URLSearchParams({
           course_code: courseCode as string,
         });
-        if (course.seasonCode) query.set("season_code", course.seasonCode);
-        const response = await fetch(`${apiUrl}/courses/coursetable/?${query}`, {
+        const queryWithTitle = new URLSearchParams({
+          course_code: courseCode as string,
+        });
+        if (course.seasonCode) {
+          query.set("season_code", course.seasonCode);
+          queryWithTitle.set("season_code", course.seasonCode);
+        }
+
+        if(course.title) {
+          queryWithTitle.set("title", course.title);
+        }
+
+        let response = await fetch(`${apiUrl}/courses/coursetable/?${queryWithTitle}`, {
           credentials: "include",
           signal: controller.signal,
         });
 
-        if (!response.ok) {
+        if (!response.ok && course.title) {
+          response = await fetch(`${apiUrl}/courses/coursetable/?${query}`, {
+            credentials: "include",
+            signal: controller.signal,
+          });
+        }
+
+        if(!response.ok) {
           throw new Error("Unable to load CourseTable data.");
         }
 
@@ -249,10 +267,6 @@ function CourseDetailsModal({
     courseTableListing?.course.syllabus_url ||
     courseTableListing?.course.course_home_url ||
     null;
-  const tags = [
-    ...(courseTableListing?.course.skills ?? []),
-    ...(courseTableListing?.course.areas ?? []),
-  ];
 
   if (!open || !course) return null;
 
@@ -300,14 +314,6 @@ function CourseDetailsModal({
                 key={distribution}
                 distribution={distribution}
               />
-            ))}
-            {tags.map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"
-              >
-                {tag}
-              </span>
             ))}
           </div>
         </div>
