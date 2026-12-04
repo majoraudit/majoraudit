@@ -352,8 +352,7 @@ function CoursePlanning() {
                           >
                             <DropdownMenuItem
                               className="text-sm cursor-pointer"
-                              onSelect={(e) => {
-                                e.preventDefault();
+                              onSelect={() => {
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "03",
@@ -364,8 +363,7 @@ function CoursePlanning() {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               className="text-sm cursor-pointer"
-                              onSelect={(e) => {
-                                e.preventDefault();
+                              onSelect={() => {
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "01",
@@ -376,8 +374,7 @@ function CoursePlanning() {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               className="text-sm cursor-pointer"
-                              onSelect={(e) => {
-                                e.preventDefault();
+                              onSelect={() => {
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "02",
@@ -420,8 +417,7 @@ function CoursePlanning() {
                               <DropdownMenuItem
                                 key={year}
                                 className="text-sm cursor-pointer"
-                                onSelect={(e) => {
-                                  e.preventDefault();
+                                onSelect={() => {
                                   setFormData((prev) => ({
                                     ...prev,
                                     year,
