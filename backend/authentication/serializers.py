@@ -17,4 +17,4 @@ class ProfileSerializer(serializers.ModelSerializer):
             'intended_language_code',
             'language_requirement',
         ]
-        read_only_fields = ['id', 'email', 'first_name', 'last_name']
+        read_only_fields = ['id', 'email']

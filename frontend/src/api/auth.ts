@@ -11,6 +11,8 @@ export type ProfileResponse = {
 };
 
 export type ProfileUpdatePayload = Partial<{
+  first_name: string;
+  last_name: string;
   class_year: number | null;
   intended_language_code: string;
   language_requirement: string;

@@ -38,6 +38,8 @@ function Profile() {
 
     try {
       const updated = await apiUpdateProfile({
+        first_name,
+        last_name,
         class_year: classYear ? parseInt(classYear) : null,
         intended_language_code: intendedLanguageCode || "",
         language_requirement: languageLevel,
@@ -45,6 +47,8 @@ function Profile() {
 
       setUserData({
         ...userData,
+        first_name: updated.first_name,
+        last_name: updated.last_name,
         classYear:
           updated.class_year != null ? String(updated.class_year) : undefined,
         intendedLanguageCode: updated.intended_language_code || undefined,

@@ -15,10 +15,18 @@ import {
   useWorksheetActions,
 } from "@/hooks/useWorksheetActions";
 
+import { getPlanSetupState } from "@/pages/Dashboard/getPlanSetupState";
+
+import {
+  readAddSemesterIntent,
+  resolveAddSemesterIntent,
+} from "./coursePlanningNavigation";
+
 import pencilIcon from "./assets/pencil.svg";
 import addSemesterIcon from "./assets/addSemester.svg";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useDrop } from "react-dnd";
 import clsx from "clsx";
 
@@ -44,6 +52,8 @@ interface CourseDragItem {
 
 function CoursePlanning() {
   const { appData } = useApp();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   // term/year now strings so they work nicely with labels + custom dropdowns
   const [formData, setFormData] = useState({
@@ -58,6 +68,7 @@ function CoursePlanning() {
     useState<StudentSemester | null>(null);
   const [isCustomCourseModalOpen, setIsCustomCourseModalOpen] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
+  const [isAddSemesterOpen, setIsAddSemesterOpen] = useState(false);
 
   const {
     worksheets,
@@ -96,6 +107,36 @@ function CoursePlanning() {
   } = useWorksheetManager();
 
   const { addSemester, addCourse, removeCourse } = useWorksheetActions();
+  const planSetupState = getPlanSetupState(activeWorksheet);
+  const showAddCourseGuidance =
+    planSetupState?.needsCourses === true &&
+    planSetupState.needsSemester === false;
+
+  const addSemesterIntent = readAddSemesterIntent(location.state);
+
+  useEffect(() => {
+    const resolution = resolveAddSemesterIntent(
+      addSemesterIntent,
+      worksheets,
+      activeWorksheetId,
+    );
+
+    if (resolution === "wait" || resolution === "none") return;
+    if (resolution === "select-worksheet" && addSemesterIntent) {
+      setActiveWorksheet(addSemesterIntent.worksheetId);
+      return;
+    }
+    if (resolution === "open") setIsAddSemesterOpen(true);
+
+    navigate(location.pathname, { replace: true, state: null });
+  }, [
+    activeWorksheetId,
+    addSemesterIntent,
+    location.pathname,
+    navigate,
+    setActiveWorksheet,
+    worksheets,
+  ]);
 
   const removeDropRef = useRef<HTMLDivElement>(null);
   const [{ isOver: isRemoveOver, canDrop: canRemoveDrop }, removeDrop] =
@@ -331,7 +372,10 @@ function CoursePlanning() {
             {/* Right side: dropdowns */}
             <div className="ml-auto flex items-center gap-3">
               {/* Add Semester dropdown */}
-              <DropdownMenu>
+              <DropdownMenu
+                open={isAddSemesterOpen}
+                onOpenChange={setIsAddSemesterOpen}
+              >
                 <DropdownMenuTrigger className="flex items-center gap-2 px-3 py-2 border rounded-md bg-white text-sm font-medium shadow-sm hover:bg-gray-50 cursor-pointer">
                   <img
                     src={addSemesterIcon}
@@ -711,6 +755,25 @@ function CoursePlanning() {
             </div>
           </div>
         </header>
+
+        {showAddCourseGuidance && (
+          <section
+            aria-labelledby="add-classes-guidance-heading"
+            className="mx-6 mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4"
+          >
+            <h2
+              id="add-classes-guidance-heading"
+              className="text-sm font-semibold text-gray-900"
+            >
+              Add classes to your plan
+            </h2>
+            <p className="mt-1 text-sm text-gray-600">
+              Search the course catalog on the left, then drag a course into an
+              unlocked semester. You can also select the gray + tile in a
+              semester and choose a course from the Catalog tab.
+            </p>
+          </section>
+        )}
 
         <hr className="border-gray-200 border-t-3" />
 
