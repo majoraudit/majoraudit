@@ -59,6 +59,7 @@ class CourseTableDetailProxyView(APIView):
         parameters=[
             OpenApiParameter('course_code', str, required=True),
             OpenApiParameter('season_code', str),
+            OpenApiParameter('title', str),
         ],
         responses={
             200: {'type': 'object', 'required': ['listing'], 'properties': {'listing': {'type': 'object'}}},
@@ -69,6 +70,8 @@ class CourseTableDetailProxyView(APIView):
     def get(self, request):
         course_code = (request.query_params.get("course_code") or "").strip()
         season_code = (request.query_params.get("season_code") or "").strip()
+        # Not stripped: some CourseTable titles really end with a space and must match exactly
+        title = request.query_params.get("title") or ""
 
         if not course_code:
             return Response(
@@ -76,59 +79,13 @@ class CourseTableDetailProxyView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        query_with_season = """
-        query CourseByCodeAndSeason($courseCode: String!, $seasonCode: String!) {
+        # One query for every case: the optional filters go into $where.
+        # Newest term first, so without season_code this returns the latest listing;
+        # with season_code there is only one term, so it's ordered by crn as before.
+        query = """
+        query CourseListing($where: listings_bool_exp!) {
           listings(
-            where: {
-              course_code: { _eq: $courseCode }
-              season_code: { _eq: $seasonCode }
-            }
-            order_by: [{ crn: asc }]
-            limit: 1
-          ) {
-            listing_id
-            crn
-            course_code
-            season_code
-            school
-            course {
-              title
-              description
-              requirements
-              syllabus_url
-              course_home_url
-              credits
-              section
-              classnotes
-              regnotes
-              rp_attr
-              final_exam
-              extra_info
-              skills
-              areas
-              listings {
-                course_code
-                crn
-              }
-              course_professors {
-                professor {
-                  name
-                }
-              }
-              course_meetings {
-                days_of_week
-                start_time
-                end_time
-              }
-            }
-          }
-        }
-        """
-
-        query_latest = """
-        query CourseByCodeLatest($courseCode: String!) {
-          listings(
-            where: { course_code: { _eq: $courseCode } }
+            where: $where
             order_by: [{ season_code: desc }, { crn: asc }]
             limit: 1
           ) {
@@ -171,12 +128,13 @@ class CourseTableDetailProxyView(APIView):
         }
         """
 
-        query = query_with_season if season_code else query_latest
-        variables = (
-            {"courseCode": course_code, "seasonCode": season_code}
-            if season_code
-            else {"courseCode": course_code}
-        )
+        where = {"course_code": {"_eq": course_code}}
+        if season_code:
+            where["season_code"] = {"_eq": season_code}
+        if title.strip():
+            # Several courses can share one code (e.g. ENGL 1014 seminars); the title picks the right one
+            where["course"] = {"title": {"_eq": title}}
+        variables = {"where": where}
 
         try:
             upstream = requests.post(

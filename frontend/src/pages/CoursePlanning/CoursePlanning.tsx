@@ -12,8 +12,13 @@ import { useUser } from "@/contexts/UserContext";
 import { adjacentSemester, emptySemester, missingPlanSemesters } from "./semesterTimeline";
 
 import { useWorksheetManager } from "@/hooks/useWorksheetManager";
-import { useWorksheetActions } from "@/hooks/useWorksheetActions";
+import {
+  DUPLICATE_SEMESTER_ERROR,
+  useWorksheetActions,
+} from "@/hooks/useWorksheetActions";
+
 import { getPlanSetupState } from "@/pages/Dashboard/getPlanSetupState";
+
 import {
   readAddSemesterIntent,
   resolveAddSemesterIntent,
@@ -59,6 +64,7 @@ function CoursePlanning() {
     year: "",
     title: "",
   });
+  const [semesterError, setSemesterError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
   const [selectedSemester, setSelectedSemester] =
@@ -282,6 +288,7 @@ function CoursePlanning() {
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setSemesterError(null);
   };
 
   const saveSemester = async (semester: StudentSemester) => {
@@ -316,6 +323,7 @@ function CoursePlanning() {
     }
 
     if (duplicateSemester) {
+      setSemesterError(DUPLICATE_SEMESTER_ERROR);
       return;
     }
 
@@ -327,10 +335,18 @@ function CoursePlanning() {
       isCompleted: false,
     };
 
-    if (await saveSemester(newSemester)) {
-      setFormData({ term: "", year: "", title: "" });
-      setIsAddSemesterOpen(false);
+    const res = await addSemester(newSemester);
+    if (!res.ok) {
+      // Keep the form values so the user can adjust them
+      setSemesterError(res.error ?? "Failed to create semester.");
+      setIsAddSemesterOpen(false); // maybe FIXME?
+      return;
+    
     }
+
+    // Clear form + error after success
+    setFormData({ term: "", year: "", title: "" });
+    setSemesterError(null);
   };
 
   // term label helper
@@ -446,6 +462,7 @@ function CoursePlanning() {
                               className="text-sm cursor-pointer"
                               onSelect={(e) => {
                                 e.preventDefault();
+                                setSemesterError(null);
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "03",
@@ -458,6 +475,7 @@ function CoursePlanning() {
                               className="text-sm cursor-pointer"
                               onSelect={(e) => {
                                 e.preventDefault();
+                                setSemesterError(null);
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "01",
@@ -470,6 +488,7 @@ function CoursePlanning() {
                               className="text-sm cursor-pointer"
                               onSelect={(e) => {
                                 e.preventDefault();
+                                setSemesterError(null);
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "02",
@@ -503,6 +522,7 @@ function CoursePlanning() {
                                 className="text-sm cursor-pointer"
                                 onSelect={(e) => {
                                   e.preventDefault();
+                                  setSemesterError(null);
                                   setFormData((prev) => ({
                                     ...prev,
                                     year,
@@ -533,6 +553,12 @@ function CoursePlanning() {
                         }
                       />
                     </div>
+
+                    {semesterError && (
+                      <p role="alert" className="text-xs text-red-600">
+                        {semesterError}
+                      </p>
+                    )}
 
                     {duplicateSemester && (
                       <p id="duplicate-semester-message" role="alert" className="text-sm text-red-700">
