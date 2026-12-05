@@ -47,13 +47,18 @@ export async function apiCreateSemester(
   payload: CreateSemesterPayload
 ): Promise<Semester> {
   const res = await apiClient.post(`${BASE}/${worksheetId}/semesters/`, payload);
-  if (!res.ok) 
-    {
-        const errorText = await res.text();
-        console.log("createSemester error:", errorText);
-        throw new Error(`Failed to create semester for worksheet ${worksheetId}`);
-    }      
-    return res.json();
+  if (!res.ok) {
+    let message = `Failed to create semester for worksheet ${worksheetId}`;
+    try {
+      const body = await res.json();
+      const detail = body?.non_field_errors?.[0] ?? body?.detail;
+      if (typeof detail === "string") message = detail;
+    } catch {
+      // Non-JSON error body; keep the generic message.
+    }
+    throw new Error(message);
+  }
+  return res.json();
 }
 
 // PUT /worksheets/:worksheetId/semesters/:semesterId/
