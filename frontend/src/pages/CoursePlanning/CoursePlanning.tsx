@@ -8,12 +8,11 @@ import CourseOutput from "./components/CourseOutput";
 import SemesterOutput from "./components/SemesterOutput";
 
 import { useApp } from "@/contexts/AppContext";
+import { useUser } from "@/contexts/UserContext";
+import { adjacentSemester, emptySemester, missingPlanSemesters } from "./semesterTimeline";
 
 import { useWorksheetManager } from "@/hooks/useWorksheetManager";
-import {
-  DUPLICATE_SEMESTER_ERROR,
-  useWorksheetActions,
-} from "@/hooks/useWorksheetActions";
+import { useWorksheetActions } from "@/hooks/useWorksheetActions";
 
 import { getPlanSetupState } from "@/pages/Dashboard/getPlanSetupState";
 
@@ -52,6 +51,7 @@ interface CourseDragItem {
 
 function CoursePlanning() {
   const { appData } = useApp();
+  const { userData } = useUser();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -61,7 +61,7 @@ function CoursePlanning() {
     year: "",
     title: "",
   });
-  const [semesterError, setSemesterError] = useState<string | null>(null);
+  const [semesterFormError, setSemesterFormError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
 
   const [selectedSemester, setSelectedSemester] =
@@ -69,6 +69,11 @@ function CoursePlanning() {
   const [isCustomCourseModalOpen, setIsCustomCourseModalOpen] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [isAddSemesterOpen, setIsAddSemesterOpen] = useState(false);
+  const [isSavingSemester, setIsSavingSemester] = useState(false);
+  const [semesterError, setSemesterError] = useState("");
+  const [initializationAttempt, setInitializationAttempt] = useState(0);
+  const initializedWorksheets = useRef(new Set<string>());
+  const semesterSaveInProgress = useRef(false);
 
   const {
     worksheets,
@@ -107,6 +112,29 @@ function CoursePlanning() {
   } = useWorksheetManager();
 
   const { addSemester, addCourse, removeCourse } = useWorksheetActions();
+  const semestersSorted = [...activeSemesters].sort((a, b) => a.season - b.season);
+
+  useEffect(() => {
+    if (!activeWorksheetId || !activeWorksheet || semesterSaveInProgress.current ||
+      initializedWorksheets.current.has(activeWorksheetId)) return;
+    initializedWorksheets.current.add(activeWorksheetId);
+    const missing = missingPlanSemesters(activeSemesters, userData?.classYear);
+    if (missing.length === 0) return;
+
+    semesterSaveInProgress.current = true;
+    setIsSavingSemester(true);
+    setSemesterError("");
+    void Promise.allSettled(missing.map((semester) => addSemester(semester))).then((results) => {
+      if (results.some((result) => result.status === "rejected" || !result.value.ok)) {
+        // Retry only missing terms; successful saves are already in the worksheet.
+        setSemesterError("Some semesters could not be saved. Please retry.");
+      }
+    }).finally(() => {
+      semesterSaveInProgress.current = false;
+      setIsSavingSemester(false);
+    });
+  }, [activeWorksheetId, activeWorksheet, activeSemesters, addSemester,
+    userData?.classYear, initializationAttempt, isSavingSemester]);
   const planSetupState = getPlanSetupState(activeWorksheet);
   const showAddCourseGuidance =
     planSetupState?.needsCourses === true &&
@@ -257,44 +285,59 @@ function CoursePlanning() {
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    setSemesterError(null);
+    setSemesterFormError("");
   };
+
+  const saveSemester = async (
+    semester: StudentSemester,
+    setError: (message: string) => void = setSemesterError,
+  ) => {
+    if (semesterSaveInProgress.current) return false;
+    semesterSaveInProgress.current = true;
+    setIsSavingSemester(true);
+    setError("");
+    try {
+      const result = await addSemester(semester);
+      if (!result.ok) {
+        setError(result.error ?? "Could not save semester.");
+        return false;
+      }
+      return true;
+    } catch {
+      setError("Could not save semester. Please try again.");
+      return false;
+    } finally {
+      semesterSaveInProgress.current = false;
+      setIsSavingSemester(false);
+    }
+  };
+
+  const semesterCalendarYear = Number(formData.year) + (formData.term === "03" ? 0 : 1);
+  const semesterSeason = semesterCalendarYear * 100 + Number(formData.term);
+  const duplicateSemester = Boolean(formData.term && formData.year) &&
+    activeSemesters.some((semester) => semester.season === semesterSeason);
 
   const handleInputSubmit = async () => {
     if (!(formData.term && formData.year && formData.title)) {
       return;
     }
 
-    let year = Number(formData.year);
-    if (Number(formData.term) === 2 || Number(formData.term) === 1) year += 1;
-
-    const season = Number(`${year}${formData.term}`);
-
-    // Check for duplicate semester (same year + term) on this worksheet
-    const duplicateSemester = activeSemesters.some((s) => s.season === season);
     if (duplicateSemester) {
-      setSemesterError(DUPLICATE_SEMESTER_ERROR);
       return;
     }
 
     const newSemester: StudentSemester = {
       id: 0,
       title: formData.title,
-      season,
+      season: semesterSeason,
       studentCourses: [],
       isCompleted: false,
     };
 
-    const res = await addSemester(newSemester);
-    if (!res.ok) {
-      // Keep the form values so the user can adjust them
-      setSemesterError(res.error ?? "Failed to create semester.");
-      return;
+    if (await saveSemester(newSemester, setSemesterFormError)) {
+      setFormData({ term: "", year: "", title: "" });
+      setIsAddSemesterOpen(false);
     }
-
-    // Clear form + error after success
-    setFormData({ term: "", year: "", title: "" });
-    setSemesterError(null);
   };
 
   // term label helper
@@ -410,7 +453,7 @@ function CoursePlanning() {
                               className="text-sm cursor-pointer"
                               onSelect={(e) => {
                                 e.preventDefault();
-                                setSemesterError(null);
+                                setSemesterFormError("");
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "03",
@@ -423,7 +466,7 @@ function CoursePlanning() {
                               className="text-sm cursor-pointer"
                               onSelect={(e) => {
                                 e.preventDefault();
-                                setSemesterError(null);
+                                setSemesterFormError("");
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "01",
@@ -436,7 +479,7 @@ function CoursePlanning() {
                               className="text-sm cursor-pointer"
                               onSelect={(e) => {
                                 e.preventDefault();
-                                setSemesterError(null);
+                                setSemesterFormError("");
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "02",
@@ -464,24 +507,13 @@ function CoursePlanning() {
                             align="end"
                             sideOffset={4}
                           >
-                            {[
-                              "2020",
-                              "2021",
-                              "2022",
-                              "2023",
-                              "2024",
-                              "2025",
-                              "2026",
-                              "2027",
-                              "2028",
-                              "2029",
-                            ].map((year) => (
+                            {Array.from({ length: 12 }, (_, i) => String(new Date().getFullYear() - 5 + i)).map((year) => (
                               <DropdownMenuItem
                                 key={year}
                                 className="text-sm cursor-pointer"
                                 onSelect={(e) => {
                                   e.preventDefault();
-                                  setSemesterError(null);
+                                  setSemesterFormError("");
                                   setFormData((prev) => ({
                                     ...prev,
                                     year,
@@ -513,15 +545,23 @@ function CoursePlanning() {
                       />
                     </div>
 
-                    {semesterError && (
+                    {semesterFormError && (
                       <p role="alert" className="text-xs text-red-600">
-                        {semesterError}
+                        {semesterFormError}
                       </p>
                     )}
 
+                    {duplicateSemester && (
+                      <p id="duplicate-semester-message" role="alert" className="text-sm text-red-700">
+                        A semester for this term and year already exists in this worksheet.
+                        Choose a different term or year.
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={handleInputSubmit}
+                      disabled={isSavingSemester || !activeWorksheetId}
+                      aria-describedby={duplicateSemester ? "duplicate-semester-message" : undefined}
                       className="mt-1 w-full px-3 py-2 rounded-md bg-brand-blue text-white text-sm font-medium hover:bg-blue-700 transition cursor-pointer"
                     >
                       Create semester
@@ -777,7 +817,35 @@ function CoursePlanning() {
 
         <hr className="border-gray-200 border-t-3" />
 
-        {activeSemesters.map((semester) => (
+        {semesterError && (
+          <div role="alert" className="mx-6 mt-4 text-sm text-red-700">
+            {semesterError}{" "}
+            <button
+              type="button"
+              disabled={isSavingSemester}
+              className="underline cursor-pointer disabled:opacity-50"
+              onClick={() => {
+                if (activeWorksheetId) initializedWorksheets.current.delete(activeWorksheetId);
+                setInitializationAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Retry loading plan
+            </button>
+          </div>
+        )}
+        {isSavingSemester && <p role="status" className="mx-6 mt-4 text-sm text-gray-600">Saving semesters…</p>}
+
+        <button
+          type="button"
+          disabled={isSavingSemester || !activeWorksheetId || semestersSorted.length === 0}
+          onClick={() => saveSemester(emptySemester(adjacentSemester(semestersSorted[0].season, -1)))}
+          className="mx-6 mt-6 flex w-[calc(100%-3rem)] items-center justify-center gap-2 rounded-lg border-2 border-dashed border-blue-300 bg-blue-50 p-3 font-medium text-brand-blue hover:bg-blue-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <span aria-hidden="true">+</span> Insert semester before
+          {semestersSorted.length > 0 && <span className="text-sm">({emptySemester(adjacentSemester(semestersSorted[0].season, -1)).title})</span>}
+        </button>
+
+        {semestersSorted.map((semester) => (
           <SemesterOutput
             key={semester.id}
             semester={semester}
@@ -785,6 +853,15 @@ function CoursePlanning() {
             onCourseClick={openCourseDetailsModal}
           />
         ))}
+        <button
+          type="button"
+          disabled={isSavingSemester || !activeWorksheetId || semestersSorted.length === 0}
+          onClick={() => saveSemester(emptySemester(adjacentSemester(semestersSorted[semestersSorted.length - 1].season, 1)))}
+          className="mx-6 mb-6 flex w-[calc(100%-3rem)] items-center justify-center gap-2 rounded-lg border-2 border-dashed border-blue-300 bg-blue-50 p-3 font-medium text-brand-blue hover:bg-blue-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <span aria-hidden="true">+</span> Insert semester after
+          {semestersSorted.length > 0 && <span className="text-sm">({emptySemester(adjacentSemester(semestersSorted[semestersSorted.length - 1].season, 1)).title})</span>}
+        </button>
       </div>
 
       <CustomCourseModal

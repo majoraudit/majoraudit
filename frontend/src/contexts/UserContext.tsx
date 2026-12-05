@@ -19,7 +19,7 @@ const UserContext = createContext<UserContextType | undefined>(undefined);
 
 // Season string from backend (e.g. "Fa", "Sp") → season code (e.g. 202303, 202401)
 function toSeasonCode(year: number, season: string): number {
-  return year * 100 + (season === "SP" ? 1 : 3);
+  return year * 100 + (season === "SP" ? 1 : season === "SU" ? 2 : 3);
 }
 
 function toSeasonTitle(year: number, season: string): string {
