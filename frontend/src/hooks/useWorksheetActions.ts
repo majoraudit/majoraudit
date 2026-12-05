@@ -11,7 +11,7 @@ import {
 } from "@/api/worksheetMajors";
 
 
-import type { Course, StudentCourse, StudentSemester } from "@/types/type-user";
+import type { Course, StudentCourse, StudentSemester, Worksheet } from "@/types/type-user";
 
 export const DUPLICATE_SEMESTER_ERROR =
   "A semester with this term and year already exists in this worksheet.";
@@ -39,22 +39,20 @@ export function useWorksheetActions() {
   }
 
   const updateActiveWorksheet = useCallback(
-    (updater: (ws: any) => any) => {
-      if (!userData || !worksheet) return;
+    (updater: (ws: Worksheet) => Worksheet) => {
+      if (!activeWorksheetId) return;
 
-      const updatedWorksheet = updater(worksheet);
-
-      setUserData({
-        ...userData,
+      setUserData((current) => current && ({
+        ...current,
         FYP: {
-          ...userData.FYP,
-          worksheets: (userData.FYP.worksheets ?? []).map((w) =>
-            w.id === worksheet.id ? updatedWorksheet : w
+          ...current.FYP,
+          worksheets: (current.FYP.worksheets ?? []).map((w) =>
+            w.id === activeWorksheetId ? updater(w) : w
           ),
         },
-      });
+      }));
     },
-    [userData, worksheet, setUserData]
+    [activeWorksheetId, setUserData]
   );
 
   const addSemester = useCallback(
