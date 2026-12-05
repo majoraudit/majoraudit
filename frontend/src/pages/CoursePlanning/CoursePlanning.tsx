@@ -10,7 +10,10 @@ import SemesterOutput from "./components/SemesterOutput";
 import { useApp } from "@/contexts/AppContext";
 
 import { useWorksheetManager } from "@/hooks/useWorksheetManager";
-import { useWorksheetActions } from "@/hooks/useWorksheetActions";
+import {
+  DUPLICATE_SEMESTER_ERROR,
+  useWorksheetActions,
+} from "@/hooks/useWorksheetActions";
 
 import pencilIcon from "./assets/pencil.svg";
 import addSemesterIcon from "./assets/addSemester.svg";
@@ -48,6 +51,7 @@ function CoursePlanning() {
     year: "",
     title: "",
   });
+  const [semesterError, setSemesterError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
   const [selectedSemester, setSelectedSemester] =
@@ -212,9 +216,10 @@ function CoursePlanning() {
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    setSemesterError(null);
   };
 
-  const handleInputSubmit = () => {
+  const handleInputSubmit = async () => {
     if (!(formData.term && formData.year && formData.title)) {
       return;
     }
@@ -227,6 +232,7 @@ function CoursePlanning() {
     // Check for duplicate semester (same year + term) on this worksheet
     const duplicateSemester = activeSemesters.some((s) => s.season === season);
     if (duplicateSemester) {
+      setSemesterError(DUPLICATE_SEMESTER_ERROR);
       return;
     }
 
@@ -238,10 +244,16 @@ function CoursePlanning() {
       isCompleted: false,
     };
 
-    const res = addSemester(newSemester);
+    const res = await addSemester(newSemester);
+    if (!res.ok) {
+      // Keep the form values so the user can adjust them
+      setSemesterError(res.error ?? "Failed to create semester.");
+      return;
+    }
 
     // Clear form + error after success
     setFormData({ term: "", year: "", title: "" });
+    setSemesterError(null);
   };
 
   // term label helper
@@ -352,7 +364,9 @@ function CoursePlanning() {
                           >
                             <DropdownMenuItem
                               className="text-sm cursor-pointer"
-                              onSelect={() => {
+                              onSelect={(e) => {
+                                e.preventDefault();
+                                setSemesterError(null);
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "03",
@@ -363,7 +377,9 @@ function CoursePlanning() {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               className="text-sm cursor-pointer"
-                              onSelect={() => {
+                              onSelect={(e) => {
+                                e.preventDefault();
+                                setSemesterError(null);
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "01",
@@ -374,7 +390,9 @@ function CoursePlanning() {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               className="text-sm cursor-pointer"
-                              onSelect={() => {
+                              onSelect={(e) => {
+                                e.preventDefault();
+                                setSemesterError(null);
                                 setFormData((prev) => ({
                                   ...prev,
                                   term: "02",
@@ -417,7 +435,9 @@ function CoursePlanning() {
                               <DropdownMenuItem
                                 key={year}
                                 className="text-sm cursor-pointer"
-                                onSelect={() => {
+                                onSelect={(e) => {
+                                  e.preventDefault();
+                                  setSemesterError(null);
                                   setFormData((prev) => ({
                                     ...prev,
                                     year,
@@ -448,6 +468,12 @@ function CoursePlanning() {
                         }
                       />
                     </div>
+
+                    {semesterError && (
+                      <p role="alert" className="text-xs text-red-600">
+                        {semesterError}
+                      </p>
+                    )}
 
                     <button
                       type="button"

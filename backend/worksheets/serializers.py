@@ -123,6 +123,39 @@ class UserWorksheetSemesterSerializer(serializers.ModelSerializer):
         model = UserWorksheetSemester
         fields = ['id', 'year', 'season', 'title', 'is_completed', 'classes']
 
+    DUPLICATE_MESSAGE = "A semester with this term and year already exists in this worksheet."
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+
+        # Resolve the worksheet: from the existing instance on update,
+        # otherwise from the URL (worksheet_pk) on create.
+        if self.instance is not None:
+            worksheet_id = self.instance.worksheet_id
+        else:
+            view = self.context.get('view')
+            worksheet_id = view.kwargs.get('worksheet_pk') if view else None
+        if worksheet_id is None:
+            return attrs
+
+        year = attrs.get('year', getattr(self.instance, 'year', None))
+        season = attrs.get('season', getattr(self.instance, 'season', None))
+
+        duplicates = UserWorksheetSemester.objects.filter(
+            worksheet_id=worksheet_id, year=year, season=season
+        )
+        request = self.context.get('request')
+        if request is not None:
+            # Only check the caller's own worksheets; other users' worksheets
+            # are rejected with a 404 by the view.
+            duplicates = duplicates.filter(worksheet__user=request.user)
+        if self.instance is not None:
+            duplicates = duplicates.exclude(pk=self.instance.pk)
+        if duplicates.exists():
+            raise serializers.ValidationError(
+                {'non_field_errors': [self.DUPLICATE_MESSAGE]})
+        return attrs
+
 
 class UserWorksheetSerializer(serializers.ModelSerializer):
     semesters = UserWorksheetSemesterSerializer(
