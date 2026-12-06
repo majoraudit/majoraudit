@@ -37,7 +37,7 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 
-import { Plus, Check } from "lucide-react";
+import { Plus, Check, Trash2 } from "lucide-react";
 import {
   ActivationExpression,
   RequirementExpression,
@@ -260,7 +260,7 @@ function Programs() {
   const { worksheets, activeWorksheetId, activeWorksheet } =
     useWorksheetManager();
   const worksheetMajors: WorksheetMajor[] = activeWorksheet?.majors ?? [];
-  const { addProgram } = useWorksheetActions();
+  const { addProgram, removeProgram } = useWorksheetActions();
   const { uniqueCourses } = useWorksheetData();
 
   const [selectedMajorInfo, setSelectedMajorInfo] = useState<MajorInfo | null>(
@@ -349,8 +349,9 @@ function Programs() {
 
   const selectedWorksheetMajor = useMemo(() => {
     if (!selectedMajorInfo || !selectedSpecialization) return undefined;
+    const spec = selectedSpecialization.replace(".mql", "");
     return worksheetMajors.find(
-      (item) => item.major_id === selectedMajorInfo.id && item.program_id === selectedSpecialization,
+      (item) => item.major_id === selectedMajorInfo.id && item.program_id === spec,
     );
   }, [worksheetMajors, selectedMajorInfo?.id, selectedSpecialization]);
 
@@ -384,6 +385,18 @@ function Programs() {
       selectedSpecialization.replace(".mql", ""),
     );
   };
+
+const handleRemoveMajor = async () => {
+  if (!selectedWorksheetMajor) return;
+  if (!window.confirm("Remove this major from your worksheet?")) return;
+
+  const result = await removeProgram(selectedWorksheetMajor.id);
+  if (result.ok) {
+    setAuditResult(null);
+  } else {
+    console.error("Failed to remove major:", result.error);
+  }
+};
 
   // Fetch MQL whenever major or specialization changes
   useEffect(() => {
@@ -515,18 +528,27 @@ function Programs() {
             <section className="relative min-w-0 min-h-screen flex flex-col bg-white border-2 border-gray-200 p-6 rounded-xl shadow-md">
               {isAuthenticated && (
                 <button
-                  className={`absolute top-6 right-6 rounded-full w-8 h-8 flex items-center justify-center text-center text-xl leading-none z-10 transition duration-300 ease-in-out
+                  className={`group absolute top-6 right-6 rounded-full w-8 h-8 flex items-center justify-center text-center text-xl leading-none z-10 transition duration-300 ease-in-out
                     ${
                       majorExists
-                        ? "bg-green-500 text-white cursor-default"
-                        : "bg-brand-blue text-white hover:scale-110 cursor-pointer"
+                      ? "bg-green-500 hover:bg-red-500"
+                      : "bg-brand-blue hover:scale-110"
                     }`}
-                  aria-label={majorExists ? "Added" : "Add"}
-                  title={majorExists ? "Already added" : "Add major"}
-                  onClick={handleAddMajor}
-                  disabled={majorExists}
+                  aria-label={majorExists ? "Remove major" : "Add major"}
+                  onClick={majorExists ? handleRemoveMajor : handleAddMajor}
                 >
-                  {majorExists ? <Check size={18} /> : <Plus size={18} />}
+                  {majorExists ? (
+      <>
+                <Check size={18} className="group-hover:hidden" />
+                <Trash2 size={18} className="hidden group-hover:block" />
+                {/* Tooltip */}
+                <span className="pointer-events-none absolute right-full top-1/2 mr-2 -translate-y-1/2 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                  Click to remove this major
+                </span>
+              </>
+            ) : (
+              <Plus size={18} />
+            )}
                 </button>
               )}
 
