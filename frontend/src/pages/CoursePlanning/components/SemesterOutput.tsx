@@ -3,6 +3,7 @@ import { type Course, type StudentCourse } from "@/types/type-user";
 
 import CourseOutput from "./CourseOutput";
 import BlankCourseOutput from "./BlankCourseOutput";
+import DeleteSemesterModal from "./DeleteSemesterModal";
 
 import trashcan from "../assets/trashcan.svg";
 import lockAnimation from "../assets/lockAnimation.json";
@@ -13,7 +14,7 @@ import { useWorksheetData } from "@/hooks/useWorksheetData";
 import { useApp } from "@/contexts/AppContext";
 
 import { useDrop } from "react-dnd";
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useState, useCallback } from "react";
 import clsx from "clsx";
 import Lottie from "lottie-react";
 import type { LottieRefCurrentProps } from "lottie-react";
@@ -148,8 +149,16 @@ function SemesterOutput({
   // connects useDrop to DOM element
   drop(ref);
 
-  const handleSemesterRemove = () => {
-    const res = removeSemester(semester.season);
+  const [isDeleteModalOpen, setDeleteModalOpen] = useState(false);
+
+  const handleSemesterRemove = () => setDeleteModalOpen(true);
+
+  const closeDeleteModal = useCallback(() => setDeleteModalOpen(false), []);
+
+  const confirmSemesterRemove = async () => {
+    const result = await removeSemester(semester.season);
+    if (result.ok) setDeleteModalOpen(false);
+    return result;
   };
 
   return (
@@ -234,6 +243,14 @@ function SemesterOutput({
         )}
         {isCompleted && <div className="h-6 w-6 float-right"></div>}
       </div>
+      <DeleteSemesterModal
+        open={isDeleteModalOpen}
+        semesterTitle={updatedSemester.title || "Semester"}
+        academicYearLabel={`${codeToYear(semester.season)}-${codeToYear(semester.season) + 1}`}
+        courseCount={updatedSemester.studentCourses.length}
+        onCancel={closeDeleteModal}
+        onConfirm={confirmSemesterRemove}
+      />
     </>
   );
 }
