@@ -1,0 +1,52 @@
+#cloud-config
+write_files:
+- path: /etc/backend/Caddyfile
+  permissions: "0644"
+  content: |
+    api.majoraudit.co {
+      handle_path /static/* {
+        root * /srv/static
+        file_server
+      }
+      handle {
+        reverse_proxy backend:8000
+      }
+    }
+- path: /etc/systemd/system/backend.service
+  permissions: "0644"
+  content: |
+    [Unit]
+    Wants=network-online.target docker.service
+    After=network-online.target docker.service
+    StartLimitIntervalSec=0
+
+    [Service]
+    TimeoutStartSec=600
+    ExecStartPre=-/usr/bin/docker image prune -f
+    Environment=HOME=/var/lib/backend
+    ExecStartPre=/usr/bin/docker-credential-gcr configure-docker --registries us-east4-docker.pkg.dev
+    ExecStartPre=/usr/bin/docker pull us-east4-docker.pkg.dev/majoraudit-513422/apps/backend:prod
+    ExecStartPre=-/usr/bin/docker network create web
+    ExecStartPre=-/usr/bin/docker rm -f backend
+    ExecStart=/usr/bin/docker run --name backend --network web --env-file /var/lib/backend/env -e DATABASE_ENGINE=postgresql -v /var/lib/backend/static:/static us-east4-docker.pkg.dev/majoraudit-513422/apps/backend:prod
+    ExecStop=/usr/bin/docker stop backend
+    Restart=always
+    RestartSec=15
+- path: /etc/systemd/system/caddy.service
+  permissions: "0644"
+  content: |
+    [Unit]
+    Wants=network-online.target docker.service
+    After=network-online.target docker.service
+
+    [Service]
+    ExecStartPre=-/usr/bin/docker network create web
+    ExecStartPre=-/usr/bin/docker rm -f caddy
+    ExecStart=/usr/bin/docker run --name caddy --network web -p 80:80 -p 443:443 -v /etc/backend/Caddyfile:/etc/caddy/Caddyfile:ro -v /var/lib/backend/static:/srv/static:ro -v /var/lib/backend/caddy:/data caddy:2
+    ExecStop=/usr/bin/docker stop caddy
+    Restart=always
+    RestartSec=15
+
+runcmd:
+- systemctl daemon-reload
+- systemctl start --no-block backend.service caddy.service
