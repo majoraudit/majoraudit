@@ -57,7 +57,7 @@ class Course(models.Model):
 
 class CourseCode(models.Model):
     department = models.CharField(max_length=10)
-    number = models.CharField(max_length=4)
+    number = models.CharField(max_length=10)
 
     def __str__(self):
         return f"{self.department} {self.number}"
@@ -91,7 +91,7 @@ class CustomCourse(models.Model):
     credits = models.DecimalField(decimal_places=1, max_digits=2)
     distributionals = models.ManyToManyField(CourseDistribution, blank=True)
     department = models.CharField(max_length=10)
-    number = models.CharField(max_length=4)
+    number = models.CharField(max_length=10)
     year = models.PositiveIntegerField()
     season = models.CharField(choices=Seasons.choices, max_length=10)
     professor = models.CharField(max_length=50)
