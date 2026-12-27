@@ -25,7 +25,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "unsafe-development-only-key")
+DEV_SECRET_KEY = "unsafe-development-only-key"
+EG_SECRET_KEY = "replace-with-a-long-random-string"
+
+if os.getenv("DATABASE_ENGINE") == "postgresql":
+    SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
+    if not SECRET_KEY or SECRET_KEY == DEV_SECRET_KEY or SECRET_KEY == EG_SECRET_KEY:
+        raise RuntimeError("Set a unique DJANGO_SECRET_KEY in production")
+else:
+    SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", DEV_SECRET_KEY)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DJANGO_DEBUG") == "True"
@@ -95,12 +103,24 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': os.getenv('DATABASE_PATH', BASE_DIR / 'db.sqlite3'),
+if os.getenv("DATABASE_ENGINE") == "postgresql":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "HOST": os.environ["DATABASE_HOST"],
+            "PORT": os.getenv("DATABASE_PORT", "5432"),
+            "NAME": os.environ["DATABASE_NAME"],
+            "USER": os.environ["DATABASE_USER"],
+            "PASSWORD": os.environ["DATABASE_PASSWORD"],
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": os.getenv("DATABASE_PATH", BASE_DIR / "db.sqlite3"),
+        }
+    }
 
 # Convenient Variables
 
@@ -228,6 +248,7 @@ CSRF_COOKIE_SAMESITE = os.getenv('COOKIE_SAMESITE', 'None')
 CSRF_TRUSTED_ORIGINS = [
     FRONTEND_URL,
 ]
+CSRF_COOKIE_DOMAIN = os.getenv("CSRF_COOKIE_DOMAIN")
 
 # CAS Settings
 

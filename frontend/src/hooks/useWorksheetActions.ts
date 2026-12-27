@@ -112,8 +112,17 @@ export function useWorksheetActions() {
         return { ok: false, error: "That semester does not exist." };
       }
 
-      // Delete on the backend using the stored semester ID
-      await apiDeleteSemester(parseInt(activeWorksheetId), semester.id);
+      if (semester.id == null) {
+        return { ok: false, error: "Semester has not been saved yet." };
+      }
+
+      // Delete on the backend using the stored semester ID; only update local
+      // state once the server confirms the deletion.
+      try {
+        await apiDeleteSemester(parseInt(activeWorksheetId), semester.id);
+      } catch {
+        return { ok: false, error: "Couldn't delete the semester. Please try again." };
+      }
 
       updateActiveWorksheet((ws) => ({
         ...ws,
