@@ -3,7 +3,7 @@ write_files:
 - path: /etc/backend/Caddyfile
   permissions: "0644"
   content: |
-    api.majoraudit.co {
+    api.majoraudit.io {
       handle_path /static/* {
         root * /srv/static
         file_server
